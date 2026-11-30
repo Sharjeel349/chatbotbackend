@@ -11,7 +11,7 @@ import uuid
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Optional 
 
 import pyttsx3
 import requests
@@ -632,25 +632,25 @@ def get_completed_credit_hours(student_id: str, db_conn):
         completed_credits = int(_row_val(row, "completed_credits", 0, 0))
         total_passed_courses = int(_row_val(row, "total_passed_courses", 1, 0))
 
-        total_sos_credits = 0
-        total_sos_courses = 0
+        # Standard graduation requirement for 4-year BS degree (HEC standard: 134 credits)
+        total_sos_credits = 134
+        total_sos_courses = 44
+
         if sos:
             cur.execute(
                 """
-                SELECT COALESCE(SUM(credit_hours), 0) AS total_credits,
-                       COUNT(*) AS total_courses
+                SELECT COUNT(*) AS total_courses
                 FROM Course
-                WHERE sos = %s;
+                WHERE sos = %s AND course_type = 'REQUIRED';
                 """,
                 (sos,),
             )
             sos_stats = cur.fetchone()
             if sos_stats:
-                total_sos_credits = int(_row_val(sos_stats, "total_credits", 0, 0))
-                total_sos_courses = int(_row_val(sos_stats, "total_courses", 1, 0))
+                total_sos_courses = int(_row_val(sos_stats, "total_courses", 0, 44))
 
         remaining_credits = max(0, total_sos_credits - completed_credits) if total_sos_credits > 0 else 0
-        pct = round((completed_credits / total_sos_credits * 100), 1) if total_sos_credits > 0 else 0.0
+        pct = round(min(100.0, (completed_credits / total_sos_credits * 100)), 1) if total_sos_credits > 0 else 0.0
 
         return {
             "completed_credits": completed_credits,
