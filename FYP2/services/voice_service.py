@@ -495,12 +495,46 @@ def extract_course_mention(text: str, db_conn) -> Optional[dict[str, str]]:
         "operating systems": "CSC-301",
         "operating system": "CSC-301",
         "computer vision": "CAI-363",
+        "computing vision": "CAI-363",
         "cv": "CAI-363",
+        "map": "CSC-353",
+        "mad": "CSC-353",
+        "mobile application development": "CSC-353",
+        "mobile application": "CSC-353",
+        "mobile app development": "CSC-353",
+        "mobile app": "CSC-353",
+        "pdc": "CSC-314",
+        "parallel and distributed computing": "CSC-314",
+        "parallel computing": "CSC-314",
+        "distributed computing": "CSC-314",
+        "parallel & distributed computing": "CSC-314",
         "deep learning": "CAI-361",
         "ann": "CAI-361",
         "ict": "CSC-100",
         "se": "CSC-202",
         "software engineering": "CSC-202",
+        "cc": "CSC-312",
+        "compiler": "CSC-312",
+        "compiler construction": "CSC-312",
+        "dld": "CSC-111",
+        "digital logic design": "CSC-111",
+        "coal": "CSC-211",
+        "algo": "CSC-401",
+        "algorithms": "CSC-401",
+        "analysis of algorithms": "CSC-401",
+        "daa": "CSC-401",
+        "web eng": "CSC-351",
+        "web engineering": "CSC-351",
+        "cyber security": "CSC-354",
+        "fyp": "CSC-499",
+        "fyp-2": "CSC-499",
+        "fyp 2": "CSC-499",
+        "fyp-1": "CSC-498",
+        "fyp 1": "CSC-498",
+        "calculus": "MTH-101",
+        "linear algebra": "MTH-103",
+        "la": "MTH-103",
+        "technical writing": "ENG-401",
     }
     text_lower = text.lower()
 
@@ -531,6 +565,96 @@ def extract_course_mention(text: str, db_conn) -> Optional[dict[str, str]]:
         cur.close()
 
     return None
+
+
+def get_course_prerequisite_details(course_id: str, student_id: str, db_conn) -> dict[str, Any]:
+    """Fetches prerequisite courses for a given course and checks the student's passing status."""
+    cur = db_conn.cursor()
+    try:
+        cur.execute(
+            """
+            SELECT course_id, title, credit_hours 
+            FROM Course 
+            WHERE course_id = %s 
+            LIMIT 1;
+            """,
+            (course_id,),
+        )
+        c_row = cur.fetchone()
+        if not c_row:
+            return {"course_id": course_id, "title": course_id, "prerequisites": []}
+
+        course_title = _row_val(c_row, "title", 1)
+
+        # Get prerequisites
+        cur.execute(
+            """
+            SELECT DISTINCT cp.prerequisite_id, p.title AS prereq_title
+            FROM course_prerequisite cp
+            JOIN Course p ON cp.prerequisite_id = p.course_id AND cp.sos = p.sos
+            WHERE cp.course_id = %s;
+            """,
+            (course_id,),
+        )
+        prereq_rows = cur.fetchall() or []
+
+        if not prereq_rows:
+            cur.execute(
+                """
+                SELECT DISTINCT cp.prerequisite_id, p.title AS prereq_title
+                FROM course_prerequisite cp
+                JOIN Course c ON cp.course_id = c.course_id AND cp.sos = c.sos
+                JOIN Course p ON cp.prerequisite_id = p.course_id AND cp.sos = p.sos
+                WHERE UPPER(c.title) = UPPER(%s);
+                """,
+                (course_title,),
+            )
+            prereq_rows = cur.fetchall() or []
+
+        prereqs = []
+        for pr in prereq_rows:
+            pid = _row_val(pr, "prerequisite_id", 0)
+            ptitle = _row_val(pr, "prereq_title", 1)
+
+            student_status = "Not Taken"
+            grade = None
+            if student_id:
+                cur.execute(
+                    """
+                    SELECT e.grade 
+                    FROM Enrolment e
+                    JOIN Course_Offering co ON e.offering_id = co.offering_id
+                    WHERE e.student_id = %s AND (co.course_id = %s OR co.course_id ILIKE %s) AND e.grade IS NOT NULL
+                    ORDER BY co.session DESC LIMIT 1;
+                    """,
+                    (student_id, pid, f"%{pid.split('-')[-1]}%"),
+                )
+                g_row = cur.fetchone()
+                if g_row:
+                    grade = _row_val(g_row, "grade", 0)
+                    if grade and grade != "F":
+                        student_status = "Passed"
+                    elif grade == "F":
+                        student_status = "Failed"
+
+            prereqs.append({
+                "prerequisite_id": pid,
+                "prerequisite_title": ptitle,
+                "status": student_status,
+                "grade": grade,
+            })
+
+        return {
+            "course_id": course_id,
+            "title": course_title,
+            "prerequisites": prereqs,
+        }
+    except Exception:
+        _safe_rollback(db_conn)
+        logger.exception("Could not fetch course prerequisite details")
+        return {"course_id": course_id, "title": course_id, "prerequisites": []}
+    finally:
+        cur.close()
 
 
 def get_course_teachers_strictness_stats(course_id_or_title: str, db_conn) -> list[dict[str, Any]]:
@@ -1769,6 +1893,9 @@ def stream_voice_chat(
                 elif "handle_teacher_strictness" in event:
                     reply = event["handle_teacher_strictness"].get("response")
                     break
+                elif "handle_course_prerequisite" in event:
+                    reply = event["handle_course_prerequisite"].get("response")
+                    break
                 elif "handle_irrelevant" in event:
                     reply = event["handle_irrelevant"].get("response")
                     break
@@ -1987,6 +2114,9 @@ def process_text_chat(
             break
         elif "handle_teacher_strictness" in event:
             reply = event["handle_teacher_strictness"].get("response")
+            break
+        elif "handle_course_prerequisite" in event:
+            reply = event["handle_course_prerequisite"].get("response")
             break
         elif "handle_irrelevant" in event:
             reply = event["handle_irrelevant"].get("response")

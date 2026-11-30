@@ -290,6 +290,25 @@ SEMESTER_CGPA_POLICY_PATTERNS = (
     "minimum gpa requirement",
 )
 
+COURSE_PREREQUISITE_PATTERNS = (
+    "prerequisite",
+    "prerequisites",
+    "prereq",
+    "prereqs",
+    "pre-req",
+    "pre req",
+    "pre-requisite",
+    "pre requisite",
+    "prerequistte",
+    "prerequsite",
+    "prerequistes",
+    "pehle parhna",
+    "pehle pass",
+    "parhne ke liye pehle",
+    "pre requisite kya",
+    "prereq kya",
+)
+
 
 class AdvisorState(TypedDict, total=False):
     query: str
@@ -353,6 +372,11 @@ def classify_intent_node(state: AdvisorState) -> dict[str, Any]:
     # 6. Check for semester freeze policy inquiries
     if matches(SEMESTER_FREEZE_POLICY_PATTERNS):
         return {"intent": "semester_freeze_policy"}
+
+    # 7. Check for course prerequisite inquiries
+    if matches(COURSE_PREREQUISITE_PATTERNS):
+        if not any(w in normalized for w in ["how do", "how does", "work?", "work"]):
+            return {"intent": "course_prerequisite"}
 
     # 7. Check for teacher strictness and course enrollment teacher inquiries
     if matches(TEACHER_STRICTNESS_PATTERNS):
@@ -1217,6 +1241,118 @@ def handle_teacher_strictness_node(state: AdvisorState) -> dict[str, Any]:
     return {"response": reply}
 
 
+def handle_course_prerequisite_node(state: AdvisorState) -> dict[str, Any]:
+    """Provide an instant, accurate answer for course prerequisites using the database."""
+    from FYP2.services.voice_service import (
+        extract_course_mention,
+        get_course_prerequisite_details,
+    )
+
+    query = (state.get("query") or "").strip()
+    db_conn = state.get("db_conn")
+    student_id = state.get("student_id")
+    language = state.get("language", "roman_urdu")
+
+    course_info = extract_course_mention(query, db_conn) if db_conn else None
+
+    if not course_info:
+        if language == "roman_urdu":
+            reply = (
+                "BIIT / University policy ke mutabiq agar kisi course ka pre-requisite muqarrar ho, "
+                "to jab tak student us pre-requisite subject ko kamyabi se pass nahi kar leta, "
+                "wo agla advance course enroll nahi kar sakta.\n\n"
+                "Agar aap kisi specific subject (maslan **MAP / MAD**, **CV**, **PDC**, **OOP**, **OS**, **Compiler** wagera) "
+                "ka pre-requisite janna chahte hain, to course ka naam batayein!"
+            )
+        else:
+            reply = (
+                "According to university academic policy, a student cannot enroll in an advanced course "
+                "until all its prerequisite courses have been successfully passed.\n\n"
+                "If you would like to check prerequisites for a specific course (such as **MAD**, **CV**, **PDC**, **OOP**, etc.), "
+                "please mention the course name or code!"
+            )
+        return {"response": reply}
+
+    course_id = course_info["course_id"]
+    course_title = course_info["title"]
+    details = get_course_prerequisite_details(course_id, student_id, db_conn) if db_conn else {}
+    prereqs = details.get("prerequisites", [])
+
+    if not prereqs:
+        if language == "roman_urdu":
+            reply = (
+                f"**{course_title} ({course_id})** ka official Scheme of Study ke mutabiq koi prerequisite course nahi hai.\n\n"
+                f"Aap is course ko kisi bhi pehle subject ke baghair direct enroll kar sakte hain!"
+            )
+        else:
+            reply = (
+                f"**{course_title} ({course_id})** does not have any prerequisite course according to the Scheme of Study.\n\n"
+                f"You can enroll in this course directly without any prior subject requirement!"
+            )
+        return {"response": reply}
+
+    if language == "roman_urdu":
+        lines = [f"**{course_title} ({course_id})** ke prerequisite courses yeh hain:\n"]
+        all_passed = True
+        for idx, pr in enumerate(prereqs, start=1):
+            pid = pr["prerequisite_id"]
+            ptitle = pr["prerequisite_title"]
+            status = pr["status"]
+            grade = pr.get("grade")
+            if status == "Passed":
+                status_str = f"Pass hai (Grade: **{grade}**)"
+            elif status == "Failed":
+                status_str = f"Fail hai (Grade: **F**)"
+                all_passed = False
+            else:
+                status_str = f"Abhi tak enroll / pass nahi kiya"
+                all_passed = False
+            lines.append(f"{idx}. **{ptitle} ({pid})** — {status_str}")
+
+        if all_passed:
+            lines.append(
+                f"\n**Eligibility Status**: Mubarak ho! Aap ne is course ke tamam prerequisites kamyabi se pass kar liye hain, "
+                f"is liye aap **{course_title}** enroll karne ke liye fully **eligible** hain!"
+            )
+        else:
+            lines.append(
+                f"\n**Advising Note**: University policy ke mutabiq jab tak aap pehle yeh prerequisite course pass nahi karte, "
+                f"tab tak aap **{course_title}** mein enroll nahi kar sakte. Baraye meherbani pehle prerequisite clear karein."
+            )
+        reply = "\n".join(lines)
+    else:
+        lines = [f"The prerequisites for **{course_title} ({course_id})** are:\n"]
+        all_passed = True
+        for idx, pr in enumerate(prereqs, start=1):
+            pid = pr["prerequisite_id"]
+            ptitle = pr["prerequisite_title"]
+            status = pr["status"]
+            grade = pr.get("grade")
+            if status == "Passed":
+                status_str = f"Passed (Grade: **{grade}**)"
+            elif status == "Failed":
+                status_str = f"Failed"
+                all_passed = False
+            else:
+                status_str = f"Not Taken Yet"
+                all_passed = False
+            lines.append(f"{idx}. **{ptitle} ({pid})** — {status_str}")
+
+        if all_passed:
+            lines.append(
+                f"\n**Eligibility Status**: Great news! You have already cleared all prerequisites, "
+                f"so you are fully **eligible** to enroll in **{course_title}**!"
+            )
+        else:
+            lines.append(
+                f"\n**Advising Note**: Under university rules, you must successfully complete the prerequisite course(s) "
+                f"before enrolling in **{course_title}**."
+            )
+        reply = "\n".join(lines)
+
+    return {"response": reply}
+
+
 def handle_irrelevant_node(state: AdvisorState) -> dict[str, Any]:
     """Provide a polite refusal guardrail for non-academic queries."""
     language = state.get("language", "english")
@@ -1342,6 +1478,7 @@ def create_advisor_graph():
     workflow.add_node("handle_failed_courses", handle_failed_courses_node)
     workflow.add_node("handle_student_details", handle_student_details_node)
     workflow.add_node("handle_teacher_strictness", handle_teacher_strictness_node)
+    workflow.add_node("handle_course_prerequisite", handle_course_prerequisite_node)
     workflow.add_node("handle_irrelevant", handle_irrelevant_node)
     workflow.add_node("retrieve_knowledge", retrieve_knowledge_node)
     workflow.add_node("generate_response", generate_response_node)
@@ -1361,6 +1498,7 @@ def create_advisor_graph():
             "failed_courses": "handle_failed_courses",
             "student_details": "handle_student_details",
             "teacher_strictness": "handle_teacher_strictness",
+            "course_prerequisite": "handle_course_prerequisite",
             "irrelevant": "handle_irrelevant",
             "academic": "retrieve_knowledge",
         },
@@ -1375,6 +1513,7 @@ def create_advisor_graph():
     workflow.add_edge("handle_failed_courses", END)
     workflow.add_edge("handle_student_details", END)
     workflow.add_edge("handle_teacher_strictness", END)
+    workflow.add_edge("handle_course_prerequisite", END)
     workflow.add_edge("handle_irrelevant", END)
     workflow.add_edge("retrieve_knowledge", "generate_response")
     workflow.add_edge("generate_response", END)
