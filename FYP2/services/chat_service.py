@@ -50,18 +50,22 @@ def create_chat_session(student_id: str, title: str, db_conn):
         cur.close()
 
 
-def save_chat_message(session_id: int, sender: str, message_text: str, voice_file: str,emotion: str ,db_conn):
+def save_chat_message(session_id: int, sender: str, message_text: str, voice_file: str, emotion: str, db_conn):
+    course_id = None
+    if sender == "User" and message_text:
+        from FYP2.services.voice_service import resolve_message_course_id
+        course_id = resolve_message_course_id(session_id, message_text, db_conn)
+
     cur = db_conn.cursor()
     try:
         query = """
-            INSERT INTO Chat_Message (session_id, sender, message_text, voice_file,emotion)
-            VALUES (%s, %s, %s, %s,%s)
-            RETURNING message_id, sender, message_text, timestamp,emotion;
+            INSERT INTO Chat_Message (session_id, sender, message_text, voice_file, emotion, course_id)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            RETURNING message_id, sender, message_text, timestamp, emotion, course_id;
         """
-        cur.execute(query, (session_id, sender, message_text, voice_file,emotion))
+        cur.execute(query, (session_id, sender, message_text, voice_file, emotion, course_id))
         new_msg = cur.fetchone()
         db_conn.commit()
-
         if new_msg:
             return {
                 "message_id": new_msg["message_id"],

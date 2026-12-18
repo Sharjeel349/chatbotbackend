@@ -1,5 +1,5 @@
 import logging
-from typing import List
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -46,8 +46,19 @@ def get_cognitive_analytics(teacher_id: int, db=Depends(get_db)):
 
 @router.get("/{teacher_id}/courses", response_model=List[teacher_models.TeacherCourseOffering])
 def get_teacher_courses(teacher_id: int, db=Depends(get_db)):
-    """List courses taught by this teacher with enrolment numbers and grade distributions."""
+    """List courses enrolled by students in the class sections advised by this advisor."""
     return teacher_service.get_teacher_courses(teacher_id, db)
+
+
+@router.get("/{teacher_id}/subject-stress", response_model=List[teacher_models.SubjectStressItem])
+def get_subject_wise_stress(
+    teacher_id: int,
+    course_id: Optional[str] = None,
+    scope: str = "advisees",
+    db=Depends(get_db),
+):
+    """Return subject-wise stressed students grouped by course for this advisor's class."""
+    return teacher_service.get_subject_wise_stress(teacher_id, course_id, scope, db)
 
 
 @router.get("/student/{student_id}/brief", response_model=teacher_models.StudentAcademicBrief)

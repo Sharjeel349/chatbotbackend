@@ -54,6 +54,27 @@ class TeacherCourseOffering(BaseModel):
     section_code: str
     enrolled_count: int
     grade_distribution: Dict[str, int] = {}
+    stressed_students_count: int = 0
+
+
+class SubjectStressedStudentItem(BaseModel):
+    student_id: str
+    name: str
+    cgpa: Optional[float] = None
+    semester: str
+    section_code: str
+    latest_emotion: str
+    stress_messages_count: int
+    latest_stress_at: Optional[datetime] = None
+
+
+class SubjectStressItem(BaseModel):
+    course_id: str
+    course_title: str
+    stressed_students_count: int
+    stress_messages_count: int
+    latest_stress_at: Optional[datetime] = None
+    students: List[SubjectStressedStudentItem] = []
 
 
 class CognitiveAnalyticsResponse(BaseModel):

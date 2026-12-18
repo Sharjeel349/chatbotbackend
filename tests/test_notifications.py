@@ -38,10 +38,10 @@ class NotificationServiceTests(unittest.TestCase):
         self.assertEqual(notif_meeting["student_id"], test_student_a)
         self.assertEqual(notif_meeting["notification_type"], "meeting")
 
-        # 2. Create a broadcast notification (student_id = None)
+        # 2. Create a system-wide campus broadcast notification (student_id = None, teacher_id = None)
         notif_broadcast = notification_service.create_notification(
             student_id=None,
-            teacher_id=15,
+            teacher_id=None,
             title="TEST_Campus Announcement",
             message="Midterm exams scheduled next week",
             notification_type="broadcast",
@@ -77,6 +77,41 @@ class NotificationServiceTests(unittest.TestCase):
         # Student B should still have the broadcast unread
         count_b = notification_service.get_student_unread_count(test_student_b, self.conn)
         self.assertGreaterEqual(count_b, 1)
+
+    def test_advisor_broadcast_scoped_to_class_only(self):
+        self.cur.execute(
+            """
+            SELECT sec.advisor_id, MIN(st.sid) AS sid
+            FROM student st
+            JOIN class_section sec ON st.section_id = sec.section_id
+            WHERE sec.advisor_id IN (166, 167)
+            GROUP BY sec.advisor_id
+            """
+        )
+        advisees = {row["advisor_id"]: row["sid"] for row in self.cur.fetchall()}
+        self.assertEqual(set(advisees), {166, 167})
+        advisee_167 = advisees[167]
+        advisee_166 = advisees[166]
+
+        notif_adv = notification_service.create_notification(
+            student_id=None,
+            teacher_id=167,
+            title="TEST_Advisor 167 Class Notice",
+            message="Mandatory Section A advising check-in tomorrow",
+            notification_type="broadcast",
+            db_conn=self.conn,
+        )
+        nid = notif_adv["notification_id"]
+
+        notifs_167 = notification_service.get_student_notifications(advisee_167, unread_only=True, db_conn=self.conn)
+        notifs_166 = notification_service.get_student_notifications(advisee_166, unread_only=True, db_conn=self.conn)
+
+        self.assertIn(nid, [n["notification_id"] for n in notifs_167])
+        self.assertNotIn(nid, [n["notification_id"] for n in notifs_166])
+
+        # Clean read state if any & ensure unread count does not include another advisor's broadcast
+        notifs_166_all = notification_service.get_student_notifications(advisee_166, unread_only=False, db_conn=self.conn)
+        self.assertNotIn(nid, [n["notification_id"] for n in notifs_166_all])
 
 
 if __name__ == "__main__":

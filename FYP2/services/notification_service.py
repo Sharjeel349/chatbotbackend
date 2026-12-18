@@ -111,6 +111,28 @@ def create_notification(
         cur.close()
 
 
+# Shared SQL fragment ensuring advisor broadcasts (student_id IS NULL with teacher_id set)
+# are delivered strictly to students in that advisor's assigned class sections,
+# while system/admin broadcasts (teacher_id IS NULL) reach all students.
+_STUDENT_VISIBILITY_FROM = """
+    FROM student_notification n
+    LEFT JOIN student st ON st.sid = %s
+    LEFT JOIN class_section sec ON st.section_id = sec.section_id
+    LEFT JOIN student_notification_read r
+      ON n.notification_id = r.notification_id AND r.student_id = %s
+"""
+
+_STUDENT_VISIBILITY_WHERE = """
+    (
+        n.student_id = %s
+        OR (
+            n.student_id IS NULL
+            AND (n.teacher_id IS NULL OR sec.advisor_id = n.teacher_id)
+        )
+    )
+"""
+
+
 def get_student_notifications(
     student_id: str,
     unread_only: bool = True,
@@ -121,33 +143,29 @@ def get_student_notifications(
     try:
         if unread_only:
             cur.execute(
-                """
+                f"""
                 SELECT n.notification_id, n.student_id, n.teacher_id, n.teacher_name,
                        n.title, n.message, n.notification_type, n.meeting_time, n.location,
                        n.created_at, FALSE AS is_read
-                FROM student_notification n
-                LEFT JOIN student_notification_read r
-                  ON n.notification_id = r.notification_id AND r.student_id = %s
-                WHERE (n.student_id = %s OR n.student_id IS NULL)
+                {_STUDENT_VISIBILITY_FROM}
+                WHERE {_STUDENT_VISIBILITY_WHERE}
                   AND r.read_id IS NULL
                 ORDER BY n.created_at DESC;
                 """,
-                (student_id, student_id),
+                (student_id, student_id, student_id),
             )
         else:
             cur.execute(
-                """
+                f"""
                 SELECT n.notification_id, n.student_id, n.teacher_id, n.teacher_name,
                        n.title, n.message, n.notification_type, n.meeting_time, n.location,
                        n.created_at,
                        (CASE WHEN r.read_id IS NOT NULL THEN TRUE ELSE FALSE END) AS is_read
-                FROM student_notification n
-                LEFT JOIN student_notification_read r
-                  ON n.notification_id = r.notification_id AND r.student_id = %s
-                WHERE (n.student_id = %s OR n.student_id IS NULL)
+                {_STUDENT_VISIBILITY_FROM}
+                WHERE {_STUDENT_VISIBILITY_WHERE}
                 ORDER BY n.created_at DESC;
                 """,
-                (student_id, student_id),
+                (student_id, student_id, student_id),
             )
         rows = cur.fetchall()
         return rows
@@ -167,15 +185,13 @@ def get_student_unread_count(student_id: str, db_conn = None) -> int:
     cur = db_conn.cursor()
     try:
         cur.execute(
-            """
+            f"""
             SELECT COUNT(*) AS count
-            FROM student_notification n
-            LEFT JOIN student_notification_read r
-              ON n.notification_id = r.notification_id AND r.student_id = %s
-            WHERE (n.student_id = %s OR n.student_id IS NULL)
+            {_STUDENT_VISIBILITY_FROM}
+            WHERE {_STUDENT_VISIBILITY_WHERE}
               AND r.read_id IS NULL;
             """,
-            (student_id, student_id),
+            (student_id, student_id, student_id),
         )
         row = cur.fetchone()
         return int(row["count"]) if row else 0
@@ -220,17 +236,15 @@ def mark_all_as_read(student_id: str, db_conn = None) -> int:
     cur = db_conn.cursor()
     try:
         cur.execute(
-            """
+            f"""
             INSERT INTO student_notification_read (notification_id, student_id)
             SELECT n.notification_id, %s
-            FROM student_notification n
-            LEFT JOIN student_notification_read r
-              ON n.notification_id = r.notification_id AND r.student_id = %s
-            WHERE (n.student_id = %s OR n.student_id IS NULL)
+            {_STUDENT_VISIBILITY_FROM}
+            WHERE {_STUDENT_VISIBILITY_WHERE}
               AND r.read_id IS NULL
             ON CONFLICT (notification_id, student_id) DO NOTHING;
             """,
-            (student_id, student_id, student_id),
+            (student_id, student_id, student_id, student_id),
         )
         affected = cur.rowcount
         db_conn.commit()

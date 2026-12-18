@@ -270,25 +270,36 @@ _STATE_INTENSITY_MAP = {
 def get_eeg_cognitive_analytics(teacher_id: int, db_conn) -> Dict[str, Any]:
     cur = db_conn.cursor()
     try:
-        # 1. Real EEG_State counts from DB
+        # 1. Real EEG_State counts scoped to this advisor's class students
         cur.execute(
             """
-            SELECT mind_state AS state, COUNT(*) as count
-            FROM EEG_State
-            WHERE mind_state IS NOT NULL
-            GROUP BY mind_state;
-            """
+            SELECT es.mind_state AS state, COUNT(*) as count
+            FROM EEG_State es
+            JOIN chat_session sess ON es.session_id = sess.session_id
+            JOIN student s ON sess.student_id = s.sid
+            JOIN class_section sec ON s.section_id = sec.section_id
+            WHERE sec.advisor_id = %s
+              AND es.mind_state IS NOT NULL
+            GROUP BY es.mind_state;
+            """,
+            (teacher_id,),
         )
         counts = cur.fetchall()
 
-        # 2. Real chat_message emotion counts from DB
+        # 2. Real chat_message emotion counts scoped to this advisor's class students
         cur.execute(
             """
-            SELECT emotion AS state, COUNT(*) as count
-            FROM chat_message
-            WHERE emotion IS NOT NULL AND emotion <> ''
-            GROUP BY emotion;
-            """
+            SELECT cm.emotion AS state, COUNT(*) as count
+            FROM chat_message cm
+            JOIN chat_session sess ON cm.session_id = sess.session_id
+            JOIN student s ON sess.student_id = s.sid
+            JOIN class_section sec ON s.section_id = sec.section_id
+            WHERE sec.advisor_id = %s
+              AND cm.sender = 'User'
+              AND cm.emotion IS NOT NULL AND cm.emotion <> ''
+            GROUP BY cm.emotion;
+            """,
+            (teacher_id,),
         )
         msg_counts = cur.fetchall()
 
@@ -326,37 +337,48 @@ def get_eeg_cognitive_analytics(teacher_id: int, db_conn) -> Dict[str, Any]:
             key=lambda k: dominant_candidates[k],
         ) if dominant_candidates else "Neutral"
 
-        # 3. Fetch real recent student telemetry records from DB (EEG sessions and chat emotions)
+        # 3. Fetch latest cognitive telemetry state ONCE per advisee student across the advisor's class
         cur.execute(
             """
             SELECT student_name, student_sid, course, timestamp, state
             FROM (
-                SELECT 
-                    u.name AS student_name,
-                    s.sid AS student_sid,
-                    COALESCE(cs.title, 'EEG Telemetry') AS course,
-                    es.timestamp,
-                    COALESCE(es.mind_state, 'Neutral') AS state
-                FROM eeg_state es
-                JOIN chat_session cs ON es.session_id = cs.session_id
-                JOIN student s ON cs.student_id = s.sid
-                JOIN users u ON s.user_id = u.user_id
-                UNION ALL
-                SELECT 
-                    u.name AS student_name,
-                    s.sid AS student_sid,
-                    COALESCE(cs.title, 'Academic Advising') AS course,
-                    cm.timestamp,
-                    COALESCE(cm.emotion, 'Neutral') AS state
-                FROM chat_message cm
-                JOIN chat_session cs ON cm.session_id = cs.session_id
-                JOIN student s ON cs.student_id = s.sid
-                JOIN users u ON s.user_id = u.user_id
-                WHERE cm.emotion IS NOT NULL AND cm.emotion <> ''
-            ) combined
-            ORDER BY timestamp DESC
-            LIMIT 15;
-            """
+                SELECT DISTINCT ON (student_sid)
+                       student_name, student_sid, course, timestamp, state
+                FROM (
+                    SELECT
+                        u.name AS student_name,
+                        s.sid AS student_sid,
+                        COALESCE(sess.title, 'EEG Telemetry') AS course,
+                        es.timestamp,
+                        COALESCE(es.mind_state, 'Neutral') AS state
+                    FROM eeg_state es
+                    JOIN chat_session sess ON es.session_id = sess.session_id
+                    JOIN student s ON sess.student_id = s.sid
+                    JOIN class_section sec ON s.section_id = sec.section_id
+                    JOIN users u ON s.user_id = u.user_id
+                    WHERE sec.advisor_id = %s
+                    UNION ALL
+                    SELECT
+                        u.name AS student_name,
+                        s.sid AS student_sid,
+                        COALESCE(cm.course_id, sess.title, 'Academic Advising') AS course,
+                        cm.timestamp,
+                        COALESCE(cm.emotion, 'Neutral') AS state
+                    FROM chat_message cm
+                    JOIN chat_session sess ON cm.session_id = sess.session_id
+                    JOIN student s ON sess.student_id = s.sid
+                    JOIN class_section sec ON s.section_id = sec.section_id
+                    JOIN users u ON s.user_id = u.user_id
+                    WHERE sec.advisor_id = %s
+                      AND cm.sender = 'User'
+                      AND cm.emotion IS NOT NULL AND cm.emotion <> ''
+                ) all_events
+                ORDER BY student_sid, timestamp DESC NULLS LAST
+            ) latest_per_student
+            ORDER BY timestamp DESC NULLS LAST
+            LIMIT 50;
+            """,
+            (teacher_id, teacher_id),
         )
         msg_rows = cur.fetchall()
 
@@ -418,49 +440,234 @@ def get_eeg_cognitive_analytics(teacher_id: int, db_conn) -> Dict[str, Any]:
 
 
 # ==========================================
-# 5. COURSES TAUGHT BY TEACHER (INSTRUCTOR)
+# 5. COURSES ENROLLED BY ADVISOR'S CLASS STUDENTS
 # ==========================================
 
 def get_teacher_courses(teacher_id: int, db_conn) -> List[Dict[str, Any]]:
+    """Return courses taken by students in the class sections advised by this advisor."""
     cur = db_conn.cursor()
     try:
         cur.execute(
             """
             SELECT 
-                co.offering_id,
-                c.course_id,
-                c.title AS course_title,
-                c.credit_hours,
-                co.session,
+                MIN(co.offering_id) AS offering_id,
+                UPPER(c.course_id) AS course_id,
+                MAX(c.title) AS course_title,
+                MAX(c.credit_hours) AS credit_hours,
+                MAX(co.session) AS session,
                 cs.section_code,
-                COUNT(e.enrolment_id) AS enrolled_count
-            FROM Course_Offering co
+                COUNT(DISTINCT e.student_id) AS enrolled_count
+            FROM Class_Section cs
+            JOIN Student s ON cs.section_id = s.section_id
+            JOIN Enrolment e ON e.student_id = s.sid
+            JOIN Course_Offering co ON e.offering_id = co.offering_id
             JOIN Course c ON co.course_id = c.course_id AND co.sos = c.sos
-            JOIN Class_Section cs ON co.section_id = cs.section_id
-            LEFT JOIN Enrolment e ON co.offering_id = e.offering_id
-            WHERE co.teacher_id = %s
-            GROUP BY co.offering_id, c.course_id, c.title, c.credit_hours, co.session, cs.section_code
-            ORDER BY co.session DESC, c.title ASC;
+            WHERE cs.advisor_id = %s
+            GROUP BY UPPER(c.course_id), cs.section_code
+            ORDER BY MAX(co.session) DESC, MAX(c.title) ASC;
             """,
             (teacher_id,),
         )
         offerings = cur.fetchall()
 
-        # Compute grade distribution per offering
-        for off in offerings:
+        # Subject-level stress counts strictly among this advisor's class students
+        course_ids = list({off["course_id"] for off in offerings if off.get("course_id")})
+        stress_count_map: Dict[str, int] = {}
+        if course_ids:
             cur.execute(
                 """
-                SELECT grade, COUNT(*) AS count
-                FROM Enrolment
-                WHERE offering_id = %s AND grade IS NOT NULL
-                GROUP BY grade;
+                SELECT UPPER(cm.course_id) AS course_id,
+                       COUNT(DISTINCT s.sid) AS stressed_students_count
+                FROM Chat_Message cm
+                JOIN Chat_Session sess ON cm.session_id = sess.session_id
+                JOIN Student s ON sess.student_id = s.sid
+                JOIN Class_Section cs ON s.section_id = cs.section_id
+                WHERE cs.advisor_id = %s
+                  AND cm.sender = 'User'
+                  AND UPPER(cm.course_id) = ANY(%s)
+                  AND cm.emotion IS NOT NULL
+                  AND UPPER(cm.emotion) LIKE '%%STRESS%%'
+                GROUP BY UPPER(cm.course_id);
                 """,
-                (off["offering_id"],),
+                (teacher_id, course_ids),
             )
-            dist_rows = cur.fetchall()
-            off["grade_distribution"] = {r["grade"]: r["count"] for r in dist_rows}
+            for s_row in cur.fetchall():
+                stress_count_map[s_row["course_id"]] = int(s_row["stressed_students_count"] or 0)
+
+        # Batch grade distribution strictly for this advisor's class students
+        grade_dist_map: Dict[tuple, Dict[str, int]] = {}
+        if offerings:
+            cur.execute(
+                """
+                SELECT UPPER(co.course_id) AS course_id,
+                       cs.section_code,
+                       e.grade,
+                       COUNT(*) AS count
+                FROM Class_Section cs
+                JOIN Student s ON cs.section_id = s.section_id
+                JOIN Enrolment e ON e.student_id = s.sid
+                JOIN Course_Offering co ON e.offering_id = co.offering_id
+                WHERE cs.advisor_id = %s
+                  AND e.grade IS NOT NULL
+                GROUP BY UPPER(co.course_id), cs.section_code, e.grade;
+                """,
+                (teacher_id,),
+            )
+            for g_row in cur.fetchall():
+                key = (g_row["course_id"], g_row["section_code"])
+                grade_dist_map.setdefault(key, {})[g_row["grade"]] = int(g_row["count"] or 0)
+
+        for off in offerings:
+            key = (off["course_id"], off["section_code"])
+            off["grade_distribution"] = grade_dist_map.get(key, {})
+            off["stressed_students_count"] = stress_count_map.get(off["course_id"], 0)
 
         return offerings
+    finally:
+        cur.close()
+
+
+# ==========================================
+# 5B. SUBJECT-WISE STUDENT STRESS ANALYTICS
+# ==========================================
+
+def get_subject_wise_stress(
+    teacher_id: int,
+    course_id: Optional[str] = None,
+    scope: str = "advisees",
+    db_conn=None,
+) -> List[Dict[str, Any]]:
+    """
+    Aggregate stressed students grouped by subject/course from Chat_Message.course_id.
+
+    Defaults to scope='advisees' (students in the advisor's assigned Class_Section).
+    Also supports scope='taught' or scope='all'.
+    """
+    if not db_conn:
+        return []
+
+    resolved_course_id: Optional[str] = None
+    course_query = (course_id or "").strip()
+    if course_query:
+        from FYP2.services.voice_service import extract_course_mention
+
+        mention = extract_course_mention(course_query, db_conn)
+        resolved_course_id = mention["course_id"] if mention else course_query.upper()
+
+    cur = db_conn.cursor()
+    try:
+        where_clauses = [
+            "cm.sender = 'User'",
+            "cm.course_id IS NOT NULL",
+            "cm.emotion IS NOT NULL",
+            "UPPER(cm.emotion) LIKE '%%STRESS%%'",
+        ]
+        params: List[Any] = []
+
+        if resolved_course_id:
+            where_clauses.append("UPPER(cm.course_id) = %s")
+            params.append(resolved_course_id.upper())
+
+        scope_norm = (scope or "all").strip().lower()
+        if scope_norm == "advisees":
+            where_clauses.append("cs.advisor_id = %s")
+            params.append(teacher_id)
+        elif scope_norm == "taught":
+            where_clauses.append(
+                """
+                EXISTS (
+                    SELECT 1 FROM Course_Offering co_t
+                    WHERE co_t.teacher_id = %s
+                      AND UPPER(co_t.course_id) = UPPER(cm.course_id)
+                )
+                """
+            )
+            params.append(teacher_id)
+
+        where_sql = " AND ".join(where_clauses)
+        cur.execute(
+            f"""
+            SELECT
+                UPPER(cm.course_id) AS course_id,
+                COALESCE(c_meta.title, UPPER(cm.course_id)) AS course_title,
+                s.sid AS student_id,
+                u.name AS student_name,
+                s.cgpa,
+                COALESCE(cs.semester, 'N/A') AS semester,
+                COALESCE(cs.section_code, 'N/A') AS section_code,
+                COUNT(*) AS stress_messages_count,
+                MAX(cm.timestamp) AS latest_stress_at,
+                (ARRAY_AGG(cm.emotion ORDER BY cm.timestamp DESC NULLS LAST, cm.message_id DESC))[1] AS latest_emotion
+            FROM Chat_Message cm
+            JOIN Chat_Session sess ON cm.session_id = sess.session_id
+            JOIN Student s ON sess.student_id = s.sid
+            JOIN Users u ON s.user_id = u.user_id
+            LEFT JOIN Class_Section cs ON s.section_id = cs.section_id
+            LEFT JOIN (
+                SELECT UPPER(course_id) AS course_id, MAX(title) AS title
+                FROM Course
+                GROUP BY UPPER(course_id)
+            ) c_meta ON c_meta.course_id = UPPER(cm.course_id)
+            WHERE {where_sql}
+            GROUP BY
+                UPPER(cm.course_id),
+                c_meta.title,
+                s.sid,
+                u.name,
+                s.cgpa,
+                cs.semester,
+                cs.section_code
+            ORDER BY latest_stress_at DESC NULLS LAST, stress_messages_count DESC;
+            """,
+            tuple(params),
+        )
+        rows = cur.fetchall() or []
+
+        subjects: Dict[str, Dict[str, Any]] = {}
+        for r in rows:
+            cid = r["course_id"]
+            subject = subjects.get(cid)
+            if not subject:
+                subject = {
+                    "course_id": cid,
+                    "course_title": r["course_title"],
+                    "stressed_students_count": 0,
+                    "stress_messages_count": 0,
+                    "latest_stress_at": r["latest_stress_at"],
+                    "students": [],
+                }
+                subjects[cid] = subject
+
+            msg_count = int(r["stress_messages_count"] or 0)
+            ts = r["latest_stress_at"]
+            subject["stressed_students_count"] += 1
+            subject["stress_messages_count"] += msg_count
+            if ts and (subject["latest_stress_at"] is None or ts > subject["latest_stress_at"]):
+                subject["latest_stress_at"] = ts
+
+            subject["students"].append(
+                {
+                    "student_id": r["student_id"],
+                    "name": r["student_name"],
+                    "cgpa": float(r["cgpa"]) if r.get("cgpa") is not None else None,
+                    "semester": str(r["semester"]),
+                    "section_code": str(r["section_code"]),
+                    "latest_emotion": _normalize_cognitive_state(r.get("latest_emotion")),
+                    "stress_messages_count": msg_count,
+                    "latest_stress_at": ts,
+                }
+            )
+
+        result = list(subjects.values())
+        result.sort(
+            key=lambda item: (item["stressed_students_count"], item["stress_messages_count"]),
+            reverse=True,
+        )
+        return result
+    except Exception:
+        _safe_rollback(db_conn)
+        logger.exception("Could not fetch subject-wise student stress")
+        return []
     finally:
         cur.close()
 

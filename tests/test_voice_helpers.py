@@ -598,6 +598,34 @@ class VoiceHelperTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_extract_course_mention_roman_urdu_and_fyp_variants(self):
+        import psycopg2, os
+        from dotenv import load_dotenv
+        from FYP2.services.voice_service import extract_course_mention, should_inherit_session_course
+
+        load_dotenv("FYP2/.env")
+        try:
+            conn = psycopg2.connect(
+                dbname=os.getenv("DB_NAME", "fyp_db"),
+                user=os.getenv("DB_USER", "sharjeel"),
+                password=os.getenv("DB_PASSWORD"),
+                host=os.getenv("DB_HOST", "localhost"),
+                port=os.getenv("DB_PORT", "5432"),
+            )
+        except Exception:
+            self.skipTest("DB connection unavailable for course mention test")
+
+        try:
+            self.assertIsNone(extract_course_mention("konsa teacher sb se zyada strict hai", conn))
+            self.assertIsNone(extract_course_mention("Mera kon kon se subject mein A grade hai", conn))
+            self.assertEqual(extract_course_mention("SE ka prerequisite kya hai", conn)["course_id"], "CSC-205")
+            self.assertEqual(extract_course_mention("FYP-1 ka result kab aaye ga", conn)["course_id"], "CSC-498")
+            self.assertEqual(extract_course_mention("FYP-II bohot mushkil hai", conn)["course_id"], "CSC-499")
+            self.assertFalse(should_inherit_session_course("Is any of my course is failed"))
+            self.assertTrue(should_inherit_session_course("Ab iska teacher kaun hai?"))
+        finally:
+            conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()

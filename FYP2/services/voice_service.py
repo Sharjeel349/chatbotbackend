@@ -511,8 +511,7 @@ def extract_course_mention(text: str, db_conn) -> Optional[dict[str, str]]:
         "deep learning": "CAI-361",
         "ann": "CAI-361",
         "ict": "CSC-100",
-        "se": "CSC-202",
-        "software engineering": "CSC-202",
+        "software engineering": "CSC-205",
         "cc": "CSC-312",
         "compiler": "CSC-312",
         "compiler construction": "CSC-312",
@@ -526,32 +525,51 @@ def extract_course_mention(text: str, db_conn) -> Optional[dict[str, str]]:
         "web eng": "CSC-351",
         "web engineering": "CSC-351",
         "cyber security": "CSC-354",
-        "fyp": "CSC-499",
-        "fyp-2": "CSC-499",
-        "fyp 2": "CSC-499",
         "fyp-1": "CSC-498",
         "fyp 1": "CSC-498",
+        "fyp-i": "CSC-498",
+        "fyp i": "CSC-498",
+        "fyp-2": "CSC-499",
+        "fyp 2": "CSC-499",
+        "fyp-ii": "CSC-499",
+        "fyp ii": "CSC-499",
+        "fyp": "CSC-499",
         "calculus": "MTH-101",
         "linear algebra": "MTH-103",
-        "la": "MTH-103",
         "technical writing": "ENG-401",
     }
+    # Short abbreviations that collide with common Roman Urdu words (e.g. "se") must match uppercase only
+    upper_abbr_map = {
+        "SE": "CSC-205",
+        "LA": "MTH-103",
+    }
     text_lower = text.lower()
+
+    def _lookup_course(cur_obj, cid: str) -> Optional[dict[str, str]]:
+        cur_obj.execute("SELECT course_id, title FROM Course WHERE UPPER(course_id) = %s LIMIT 1;", (cid.upper(),))
+        row = cur_obj.fetchone()
+        if row:
+            return {"course_id": _row_val(row, "course_id", 0), "title": _row_val(row, "title", 1)}
+        return None
 
     cur = db_conn.cursor()
     try:
         if candidate_code:
-            cur.execute("SELECT course_id, title FROM Course WHERE UPPER(course_id) = %s LIMIT 1;", (candidate_code,))
-            row = cur.fetchone()
-            if row:
-                return {"course_id": _row_val(row, "course_id", 0), "title": _row_val(row, "title", 1)}
+            matched = _lookup_course(cur, candidate_code)
+            if matched:
+                return matched
+
+        for upper_abbr, cid in upper_abbr_map.items():
+            if re.search(r"\b" + re.escape(upper_abbr) + r"\b", text):
+                matched = _lookup_course(cur, cid)
+                if matched:
+                    return matched
 
         for abbr, cid in abbr_map.items():
             if re.search(r"\b" + re.escape(abbr) + r"\b", text_lower):
-                cur.execute("SELECT course_id, title FROM Course WHERE course_id = %s LIMIT 1;", (cid,))
-                row = cur.fetchone()
-                if row:
-                    return {"course_id": _row_val(row, "course_id", 0), "title": _row_val(row, "title", 1)}
+                matched = _lookup_course(cur, cid)
+                if matched:
+                    return matched
 
         cur.execute("SELECT DISTINCT course_id, title FROM Course;")
         for row in cur.fetchall():
@@ -1759,6 +1777,66 @@ def synthesize_speech(
         return False
 
 
+def should_inherit_session_course(text: str) -> bool:
+    """Return True if a short/anaphoric follow-up message may inherit the recent course topic."""
+    if not text:
+        return False
+    lowered = text.lower().strip()
+    stop_phrases = (
+        "cgpa",
+        "gpa",
+        "freeze",
+        "drop",
+        "advisor",
+        "details",
+        "hi",
+        "hello",
+        "salam",
+        "any of my",
+        "mera koi",
+        "konsa teacher",
+        "which teacher",
+        "strict",
+        "all courses",
+        "sari details",
+    )
+    return not any(p in lowered for p in stop_phrases)
+
+
+def resolve_message_course_id(session_id: int, text: str, db_conn) -> Optional[str]:
+    """Detect the course_id mentioned in a message, or fall back to a recent course in the same session."""
+    if not text or not db_conn:
+        return None
+
+    course_info = extract_course_mention(text, db_conn)
+    if course_info and course_info.get("course_id"):
+        return course_info["course_id"]
+
+    if not should_inherit_session_course(text):
+        return None
+
+    cur = db_conn.cursor()
+    try:
+        cur.execute(
+            """
+            SELECT course_id
+            FROM Chat_Message
+            WHERE session_id = %s
+              AND sender = 'User'
+              AND course_id IS NOT NULL
+              AND timestamp >= NOW() - INTERVAL '15 minutes'
+            ORDER BY message_id DESC
+            LIMIT 1;
+            """,
+            (session_id,),
+        )
+        row = cur.fetchone()
+        return _row_val(row, "course_id", 0) if row else None
+    except Exception:
+        return None
+    finally:
+        cur.close()
+
 def save_voice_messages(
     session_id: int,
     user_text: str,
@@ -1768,15 +1846,16 @@ def save_voice_messages(
     emotion: str,
     db_conn,
 ) -> None:
+    course_id = resolve_message_course_id(session_id, user_text, db_conn)
     cur = db_conn.cursor()
     try:
         cur.execute(
             """
             INSERT INTO Chat_Message
-            (session_id, sender, message_text, voice_file, emotion)
-            VALUES (%s, %s, %s, %s, %s)
+            (session_id, sender, message_text, voice_file, emotion, course_id)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
-            (session_id, "User", user_text, user_audio_url, emotion),
+            (session_id, "User", user_text, user_audio_url, emotion, course_id),
         )
         cur.execute(
             """
