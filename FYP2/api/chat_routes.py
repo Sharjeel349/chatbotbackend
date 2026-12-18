@@ -6,24 +6,25 @@ from fastapi.responses import StreamingResponse
 
 from FYP2.core.database import get_db
 from FYP2.models import chat_models
-from FYP2.services import chat_service, voice_service
+from FYP2.services.chatbot import chat_service, message_service
+from FYP2.services.voice import voice_service
 
 
 router = APIRouter(prefix="/api", tags=["Chat"])
 
 @router.get("/student/{student_id}/chat-sessions", response_model=List[chat_models.ChatSession])
 def get_chat_history(student_id: str, db=Depends(get_db)):
-    return chat_service.get_chat_sessions(student_id, db)
+    return message_service.get_chat_sessions(student_id, db)
 
 @router.get("/chat/{session_id}/messages", response_model=List[chat_models.ChatMessage])
 def get_chat_messages(session_id: int, db=Depends(get_db)):
-    return chat_service.get_chat_messages(session_id, db)
+    return message_service.get_chat_messages(session_id, db)
 
 
 @router.post("/chat-sessions", response_model=chat_models.ChatSession)
 def create_new_session(request: chat_models.SessionCreateRequest, db=Depends(get_db)):
     try:
-        new_session_data = chat_service.create_chat_session(
+        new_session_data = message_service.create_chat_session(
             student_id=request.student_id,
             title=request.title,
             db_conn=db
@@ -40,7 +41,7 @@ def create_new_session(request: chat_models.SessionCreateRequest, db=Depends(get
 @router.post("/chat/{session_id}/messages")
 def create_message(session_id: int, request: chat_models.MessageCreateRequest, emotion: str, db=Depends(get_db)):
     try:
-        msg = chat_service.save_chat_message(
+        msg = message_service.save_chat_message(
             session_id=session_id,
             sender=request.sender,
             message_text=request.message_text,
@@ -65,7 +66,7 @@ async def handle_text_message(
 
     try:
         return await run_in_threadpool(
-            voice_service.process_text_chat,
+            chat_service.process_text_chat,
             session_id,
             message,
             db,
@@ -75,7 +76,6 @@ async def handle_text_message(
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
-
 
 
 @router.post("/{session_id}/voice")
@@ -95,12 +95,9 @@ async def handle_voice_message(
     if len(audio_bytes) > 15 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="Audio file must be 15 MB or smaller")
 
-    # Dynamically look up the student ID associated with this session
-    cur = db.cursor()
-    cur.execute("SELECT student_id FROM Chat_Session WHERE session_id = %s;", (session_id,))
-    session_row = cur.fetchone()
-    cur.close()
-    student_id = session_row.get("student_id") if session_row and session_row.get("student_id") else "2023-ARID-0274"
+    student_id = message_service.get_session_student_id(session_id, db)
+    if not student_id:
+        raise HTTPException(status_code=404, detail="Chat session not found")
 
     if stream:
         events = voice_service.stream_voice_chat(

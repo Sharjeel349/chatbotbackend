@@ -604,7 +604,7 @@ def normalize_urdu_text(text: str) -> str:
 
 def _transliterate_word_phonetic(word: str) -> str:
     """Phonetically transliterate any arbitrary Urdu word not in dictionary.
-    
+
     Handles aspirated consonants, initial vs medial vs final vowels,
     and diphthongs to produce natural Roman Urdu spelling.
     """
@@ -731,7 +731,7 @@ def _transliterate_word_phonetic(word: str) -> str:
 
 def transliterate_urdu_to_roman(text: str) -> str:
     """Robust entry point to convert arbitrary Urdu text into clean Roman Urdu.
-    
+
     1. Normalizes characters (standard Urdu Unicode).
     2. Uses word and multi-word dictionary matches for maximum precision on academic & conversational terms.
     3. Employs morphological and phonetic decomposition for unseen/out-of-vocabulary words.
@@ -873,3 +873,26 @@ def clean_and_normalize_roman_urdu(text: str) -> str:
     text = re.sub(r"\s{2,}", " ", text).strip()
     return text
 
+
+URDU_LANGUAGE_CODES = {"ur", "hi", "pa"}
+
+
+ROMAN_URDU_KEYWORDS = {
+    "mera", "meri", "mere", "mery", "apna", "apni", "apne", "aap", "ka", "ki", "ke",
+    "ko", "se", "mein", "par", "hai", "hain", "ha", "he", "ho", "hu", "hoon", "tha", "thi",
+    "kya", "kia", "kaisa", "kaisi", "kaise", "kesa", "kese", "kitna", "kitni", "kitne",
+    "kitnay", "batao", "bataen", "bataey", "batai", "btao", "bata", "mujhe", "sunao", "karna", "karne",
+    "bhi", "nahi", "nahin", "pas", "kon", "sa", "konsa",
+    "konsi", "koun", "kaun", "sari", "saray", "sare", "details", "karo", "dikhao",
+    "parhai", "acha", "achi", "ache", "hoga", "hogi", "honge", "karein", "bohat", "zaroorat",
+    "kuch", "kisi", "pareshan", "tension", "hosla", "shandar",
+}
+
+
+def response_language(language_code: str, transcript: str) -> str:
+    if language_code.lower() in URDU_LANGUAGE_CODES or contains_urdu_script(transcript):
+        return "roman_urdu"
+    words = set(re.findall(r"[a-z]+", transcript.casefold()))
+    if len(words & ROMAN_URDU_KEYWORDS) >= 1:
+        return "roman_urdu"
+    return "english"

@@ -1,20 +1,21 @@
 import unittest
 from unittest.mock import MagicMock
 from FYP2.services import teacher_service
+from FYP2.services.analytics import stress_service
 
 
 class TestTeacherService(unittest.TestCase):
     def test_normalize_cognitive_state(self):
-        self.assertEqual(teacher_service._normalize_cognitive_state("CALM"), "Calm")
-        self.assertEqual(teacher_service._normalize_cognitive_state("calm"), "Calm")
-        self.assertEqual(teacher_service._normalize_cognitive_state("FOCUSED"), "Focused")
-        self.assertEqual(teacher_service._normalize_cognitive_state("attentive"), "Focused")
-        self.assertEqual(teacher_service._normalize_cognitive_state("MILD STRESS"), "Mild Stress")
-        self.assertEqual(teacher_service._normalize_cognitive_state("moderate stress"), "Moderate Stress")
-        self.assertEqual(teacher_service._normalize_cognitive_state("severe stress"), "Severe Stress")
-        self.assertEqual(teacher_service._normalize_cognitive_state("STRESSED"), "Stressed")
-        self.assertEqual(teacher_service._normalize_cognitive_state("Neutral"), "Neutral")
-        self.assertEqual(teacher_service._normalize_cognitive_state(None), "Neutral")
+        self.assertEqual(stress_service._normalize_cognitive_state("CALM"), "Calm")
+        self.assertEqual(stress_service._normalize_cognitive_state("calm"), "Calm")
+        self.assertEqual(stress_service._normalize_cognitive_state("FOCUSED"), "Focused")
+        self.assertEqual(stress_service._normalize_cognitive_state("attentive"), "Focused")
+        self.assertEqual(stress_service._normalize_cognitive_state("MILD STRESS"), "Mild Stress")
+        self.assertEqual(stress_service._normalize_cognitive_state("moderate stress"), "Moderate Stress")
+        self.assertEqual(stress_service._normalize_cognitive_state("severe stress"), "Severe Stress")
+        self.assertEqual(stress_service._normalize_cognitive_state("STRESSED"), "Stressed")
+        self.assertEqual(stress_service._normalize_cognitive_state("Neutral"), "Neutral")
+        self.assertEqual(stress_service._normalize_cognitive_state(None), "Neutral")
 
     def test_get_semester_number(self):
         self.assertEqual(teacher_service._get_semester_number("6th"), 6)
@@ -44,7 +45,7 @@ class TestTeacherService(unittest.TestCase):
             ],
         ]
 
-        result = teacher_service.get_eeg_cognitive_analytics(1, mock_conn)
+        result = stress_service.get_eeg_cognitive_analytics(1, mock_conn)
         self.assertEqual(result["total_evaluations"], 30)
         self.assertIn("Calm", result["mind_state_percentages"])
         self.assertIn("Focused", result["mind_state_percentages"])
@@ -105,7 +106,7 @@ class TestTeacherService(unittest.TestCase):
             },
         ]
 
-        result = teacher_service.get_subject_wise_stress(167, None, "all", mock_conn)
+        result = stress_service.get_subject_wise_stress(167, None, "all", mock_conn)
         self.assertEqual(len(result), 2)
         self.assertEqual(result[0]["course_id"], "CSC-102")
         self.assertEqual(result[0]["stressed_students_count"], 2)

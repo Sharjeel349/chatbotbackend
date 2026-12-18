@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel
 
@@ -55,6 +55,66 @@ class TeacherCourseOffering(BaseModel):
     enrolled_count: int
     grade_distribution: Dict[str, int] = {}
     stressed_students_count: int = 0
+
+
+class CourseOption(BaseModel):
+    course_id: str
+    title: str
+    is_active: bool
+
+
+class TeacherStrictness(BaseModel):
+    teacher_id: int
+    teacher_name: str
+    sections: List[str]
+    strictness_level: str
+    total_graded: int
+    a_rate: Optional[float]
+    b_rate: Optional[float] = None
+    c_rate: Optional[float] = None
+    d_rate: Optional[float]
+    f_rate: Optional[float]
+    df_rate: Optional[float] = None
+    comparable_grades: int
+    peer_grades: int
+    observed_df_rate: Optional[float]
+    expected_df_rate: Optional[float]
+    difference_pp: Optional[float]
+
+
+class CourseStrictness(BaseModel):
+    course_id: str
+    title: str
+    teachers: List[TeacherStrictness]
+
+
+class QuestionCounts(BaseModel):
+    suggestive_questions: int
+    informational_questions: int
+    pending_questions: int
+
+
+class QueryTopic(QuestionCounts):
+    topic: str
+    source: str
+    questions: int
+    unique_students: int
+    stress_questions: int
+    previous_questions: int
+    change_percent: Optional[float]
+    daily_counts: List[int]
+
+
+class QueryTrends(QuestionCounts):
+    teacher_id: int
+    start_date: date
+    end_date: date
+    previous_start_date: date
+    previous_end_date: date
+    total_questions: int
+    unique_students: int
+    dates: List[date]
+    topics: List[QueryTopic]
 
 
 class SubjectStressedStudentItem(BaseModel):

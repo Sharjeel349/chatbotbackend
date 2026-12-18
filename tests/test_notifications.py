@@ -1,22 +1,24 @@
 import unittest
 from FYP2.core.database import get_connection
-from FYP2.services import notification_service, teacher_service
+from FYP2.services import notification_service
 
 
 class NotificationServiceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.conn = get_connection()
+        cls.addClassCleanup(cls.conn.close)
         cls.cur = cls.conn.cursor()
-        # Clean test notifications
-        cls.cur.execute("DELETE FROM student_notification WHERE title LIKE 'TEST_%';")
-        cls.conn.commit()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.cur.execute("DELETE FROM student_notification WHERE title LIKE 'TEST_%';")
+        # Use private notification tables while reading the existing advisor assignments.
+        cls.cur.execute("SET search_path TO pg_temp")
+        notification_service.ensure_notifications_tables_exist(cls.conn)
+        for table in ("student_notification", "student_notification_read"):
+            cls.cur.execute("SELECT to_regclass(%s) AS name", ("pg_temp." + table,))
+            if cls.cur.fetchone()["name"] is None:
+                raise RuntimeError("Could not create temporary notification tables")
+        cls.cur.execute("SET search_path TO pg_temp, public")
         cls.conn.commit()
-        cls.conn.close()
 
     def test_direct_and_broadcast_notifications(self):
         test_student_a = "2023-ARID-TEST-A"

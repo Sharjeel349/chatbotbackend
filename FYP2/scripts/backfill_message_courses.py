@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Optional
 
 from FYP2.core.database import get_connection
-from FYP2.services.voice_service import extract_course_mention, should_inherit_session_course
+from FYP2.services.course_service import extract_course_mention, should_inherit_session_course
 
 
 def backfill_message_courses() -> tuple[int, int]:

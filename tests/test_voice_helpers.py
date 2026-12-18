@@ -4,16 +4,12 @@ import unittest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from FYP2.services.advisor_graph import AdvisorState, advisor_graph
-from FYP2.services.voice_service import (
-    build_prompt,
-    contains_urdu_script,
-    encode_stream_event,
-    response_language,
-    retrieve_knowledge,
-    select_tts_voice,
-    strip_markdown_for_tts,
-)
+from FYP2.services.chatbot.advisor_graph import advisor_graph
+from FYP2.services.chatbot.intent_service import AdvisorState
+from FYP2.services.chatbot.knowledge_service import retrieve_knowledge
+from FYP2.services.chatbot.prompt_service import build_prompt
+from FYP2.services.voice.roman_urdu_service import contains_urdu_script, response_language
+from FYP2.services.voice.tts_service import select_tts_voice, strip_markdown_for_tts
 
 
 class VoiceHelperTests(unittest.TestCase):
@@ -228,7 +224,7 @@ class VoiceHelperTests(unittest.TestCase):
         self.assertIn("Course Drop", k_drop)
 
     def test_robust_urdu_transliteration(self):
-        from FYP2.services.roman_urdu_service import transliterate_urdu_to_roman
+        from FYP2.services.voice.roman_urdu_service import transliterate_urdu_to_roman
         urdu_voice_text = "میری اینوستی کی فیس ابھی تک سبب نہیں ہوئی کیا میں اوی بھی اگزان دیستکتا ہوں"
         roman = transliterate_urdu_to_roman(urdu_voice_text)
         self.assertIn("university", roman)
@@ -601,7 +597,7 @@ class VoiceHelperTests(unittest.TestCase):
     def test_extract_course_mention_roman_urdu_and_fyp_variants(self):
         import psycopg2, os
         from dotenv import load_dotenv
-        from FYP2.services.voice_service import extract_course_mention, should_inherit_session_course
+        from FYP2.services.course_service import extract_course_mention, should_inherit_session_course
 
         load_dotenv("FYP2/.env")
         try:

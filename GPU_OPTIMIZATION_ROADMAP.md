@@ -101,7 +101,7 @@ graph TD
 
 ### 2.5 LangGraph Pipeline: Local State Orchestration
 
-#### Implementation in `FYP2/services/advisor_graph.py`
+#### Implementation in `FYP2/services/chatbot/advisor_graph.py`
 * **Intent Routing:** Evaluates queries locally into `greeting`, `irrelevant`, or `academic`.
 * **Selective Context Retrieval:** Selectively loads student records from local PostgreSQL database (`localhost:5432`):
   * Personal CGPA queries $\to$ Profile & Progression records.
@@ -130,7 +130,7 @@ graph TD
 * **VRAM Cost:** ~0.8 GB VRAM on local GPU.
 
 #### Option C: Native OS Synthesizer (`pyttsx3` with Local Voices)
-* **What it is:** The existing solution in `FYP2/services/voice_service.py`.
+* The current implementation lives in `FYP2/services/voice/tts_service.py`.
 * **Quality:** Uses local offline OS speech engines (NSSpeech on macOS, SAPI5 on Windows, eSpeak on Linux).
 * **VRAM Cost:** 0 MB VRAM, 100% offline, zero setup required.
 

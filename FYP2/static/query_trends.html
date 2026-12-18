@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Student questions · Academic advising</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:#f5f7fa; color:#182941; font:15px/1.5 system-ui,sans-serif }
+main { width:min(1080px,94%); margin:36px auto; font-variant-numeric:tabular-nums }
+header,.row,form,.axis { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap }
+header { align-items:end; margin-bottom:22px }
+h1,h2,p { margin:0 }
+h1 { font-size:clamp(26px,4vw,36px); letter-spacing:-.04em }
+h2 { font-size:18px; letter-spacing:-.02em }
+small,label,.axis,p,th { color:#53627a; font-size:13px }
+small { font-weight:700; text-transform:uppercase; letter-spacing:.1em; color:#08756b }
+select,input,button { display:block; padding:9px 12px; border:1px solid #cdd6e1; border-radius:8px; background:white; color:inherit; font:inherit; height:42px; max-width:100% }
+form { align-items:end; gap:8px; justify-content:start }
+button { background:#12695f; border:0; cursor:pointer; color:white; font-weight:600; padding-inline:20px }
+button:hover { background:#09574e }
+section { background:white; padding:22px; border:1px solid #dfe5ec; border-radius:15px; margin-top:16px }
+.metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:16px }
+.metrics div { border-left:3px solid #178776; padding-left:14px }
+strong { display:block; font-size:29px; letter-spacing:-.04em }
+#bars { display:flex; height:140px; gap:clamp(1px,.3vw,5px); margin:22px 0 7px; border-bottom:1px solid #dfe5ec; background:repeating-linear-gradient(#edf1f5 0 1px, transparent 1px 25%) }
+.day { flex:1; display:flex; align-items:end; justify-content:center; cursor:crosshair }
+.day i { display:block; background:#188676; width:100%; max-width:52px; border-radius:4px 4px 0 0 }
+.day:hover i,.day:focus i { background:#183355 }
+.scroll { overflow:auto }
+table { border-collapse:collapse; text-align:right; width:100%; white-space:nowrap; font-size:14px }
+th,td { border-bottom:1px solid #edf1f5; padding:13px 7px }
+th:first-child,td:first-child { text-align:left }
+td:first-child { font-weight:600 }
+td b { display:inline-block; height:7px; background:#76c8b7; border-radius:4px; margin-right:10px }
+em { padding:3px 7px; font:600 11px system-ui; background:#eeebfb; color:#6142a1; border-radius:5px; margin-left:6px }
+footer { margin:14px 0 0; font-size:13px; color:#53627a }
+#status { margin:10px 0 }
+@media(max-width:580px) { section { padding:14px } .metrics div { padding-left:7px } .metrics { gap:6px } strong { font-size:24px } main { margin-top:20px } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><small id="advisor"></small><h1>Student questions</h1></div>
+  <form id="filters">
+    <label>Period<select id="days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></label>
+    <label>Ending on<input type="date" id="end"></label>
+    <button>Update</button>
+  </form>
+</header>
+<p role="status" id="status">Loading questions…</p>
+<div id="report" hidden>
+  <section class="metrics">
+    <div><p>Questions</p><strong id="total"></strong></div>
+    <div><p>Unique students</p><strong id="students"></strong></div>
+    <div><p>Advice-seeking</p><strong id="advice"></strong></div>
+    <div><p>Informational</p><strong id="info"></strong></div>
+    <div><p>Pending</p><strong id="pending"></strong></div>
+    <div><p>Stress flagged</p><strong id="stress"></strong></div>
+  </section>
+  <section>
+    <div class="row"><div><h2>Daily questions</h2><p id="detail" aria-live="polite"></p></div>
+      <select id="topic" aria-label="Filter daily chart by topic"></select></div>
+    <div id="bars"></div><div class="axis"><span id="first"></span><span id="last"></span></div>
+  </section>
+  <section>
+    <h2>Topics by question count</h2><p id="compare"></p>
+    <div class="scroll">
+      <table><thead><tr><th>Topic</th><th>Questions</th><th>Advice-seeking</th><th>Informational</th><th>Pending</th><th>Students</th><th>Stress flagged</th><th>Previous</th><th>Change</th></tr></thead>
+      <tbody id="rows"></tbody></table>
+    </div>
+    <footer>Advice-seeking questions ask for a recommendation or help deciding. Informational questions ask for facts or rules. Pending questions await classification. Auto-detected topics group similar questions. Stress flags come from the recorded message emotion.</footer>
+  </section>
+</div>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const api = location.pathname.replace(/\/dashboard\/?$/, "");
+el("advisor").textContent = "Academic advising  /  Advisor " + api.split("/").at(-2);
+let data;
+
+function chart() {
+  const index = el("topic").value;
+  const counts = index === "all"
+    ? data.dates.map((_, i) => data.topics.reduce((sum, topic) => sum + topic.daily_counts[i], 0))
+    : data.topics[index].daily_counts;
+  const peak = Math.max(...counts);
+  el("detail").textContent = peak ? "Peak of " + peak + " on " + data.dates[counts.indexOf(peak)] : "No questions in this period";
+  el("bars").replaceChildren();
+  counts.forEach((count, i) => {
+    const day = document.createElement("div");
+    day.className = "day";
+    day.tabIndex = 0;
+    day.title = data.dates[i] + " · " + count + (count === 1 ? " question" : " questions");
+    day.onfocus = day.onmouseenter = day.onclick = () => el("detail").textContent = day.title;
+    const bar = document.createElement("i");
+    bar.style.height = count ? (100 * count / peak) + "%" : "1px";
+    day.append(bar);
+    el("bars").append(day);
+  });
+}
+
+function render() {
+  el("total").textContent = data.total_questions;
+  el("students").textContent = data.unique_students;
+  el("advice").textContent = data.suggestive_questions;
+  el("info").textContent = data.informational_questions;
+  el("pending").textContent = data.pending_questions;
+  el("stress").textContent = data.topics.reduce((n,t) => n + t.stress_questions, 0);
+  el("first").textContent = data.start_date;
+  el("last").textContent = el("end").value = data.end_date;
+  el("compare").textContent = "Compared with " + data.previous_start_date + " to " + data.previous_end_date;
+  el("rows").replaceChildren();
+  el("topic").replaceChildren(new Option("All topics", "all"));
+  data.topics.forEach((t,i) => {
+    el("topic").add(new Option(t.topic, i));
+    const row = el("rows").insertRow();
+    const name = row.insertCell();
+    name.textContent = t.topic;
+    if (t.source === "discovered") {
+      const tag = document.createElement("em");
+      tag.textContent = "Auto-detected";
+      name.append(tag);
+    }
+    const count = row.insertCell();
+    const bar = document.createElement("b");
+    bar.style.width = (90 * t.questions / Math.max(1, data.topics[0].questions)) + "px";
+    count.append(bar, String(t.questions));
+    for (const value of [t.suggestive_questions, t.informational_questions, t.pending_questions,
+                          t.unique_students, t.stress_questions, t.previous_questions]) {
+      row.insertCell().textContent = value;
+    }
+    const change = t.change_percent;
+    row.insertCell().textContent = change === null ? "New" : (change > 0 ? "+" : "") + change + "%";
+  });
+  chart();
+  el("status").textContent = data.total_questions ? "" : "No questions from your advisees in the selected period.";
+  el("report").hidden = false;
+}
+
+async function load() {
+  const params = new URLSearchParams({days: el("days").value});
+  if (el("end").value) params.set("end_date", el("end").value);
+  el("status").textContent = "Loading questions…";
+  el("filters").querySelector("button").disabled = true;
+  try {
+    const response = await fetch(api + "?" + params, {cache:"no-store"});
+    if (!response.ok) throw new Error();
+    data = await response.json();
+    render();
+  } catch {
+    el("report").hidden = true;
+    el("status").textContent = "Could not load question trends. Check the date and try again.";
+  } finally {
+    el("filters").querySelector("button").disabled = false;
+  }
+}
+el("filters").onsubmit = event => { event.preventDefault(); load(); };
+el("topic").onchange = chart;
+load();
+</script>
+</body>
+</html>

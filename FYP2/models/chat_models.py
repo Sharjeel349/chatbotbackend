@@ -2,6 +2,9 @@ from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime
 
+DEFAULT_SESSION_TITLE = "New Advisor Session"
+
+
 class ChatSession(BaseModel):
     session_id: int
     title: Optional[str]
@@ -17,7 +20,7 @@ class ChatMessage(BaseModel):
 
 class SessionCreateRequest(BaseModel):
     student_id: str
-    title: Optional[str] = "New Advisor Session"
+    title: Optional[str] = DEFAULT_SESSION_TITLE
 
 class MessageCreateRequest(BaseModel):
     sender: str

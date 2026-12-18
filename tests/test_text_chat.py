@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
-from FYP2.services.voice_service import process_text_chat
+from FYP2.services.chatbot.chat_service import process_text_chat
 
 
 class TextChatTests(unittest.TestCase):
@@ -10,8 +10,8 @@ class TextChatTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             process_text_chat(session_id=1, message="   ", db_conn=mock_db)
 
-    @patch("FYP2.services.voice_service.save_voice_messages")
-    @patch("FYP2.services.voice_service.get_latest_emotion", return_value="CALM")
+    @patch("FYP2.services.chatbot.chat_service.save_exchange")
+    @patch("FYP2.services.chatbot.chat_service.get_latest_emotion", return_value="CALM")
     def test_greeting_text_processing(self, mock_emotion, mock_save):
         mock_db = MagicMock()
         result = process_text_chat(

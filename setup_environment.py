@@ -11,14 +11,15 @@ Checks and configures:
 5. Updates/creates FYP2/.env with active configuration
 """
 
-import getpass
+from __future__ import annotations
+
+import argparse
+from http.client import HTTPConnection
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
-import urllib.request
-import json
 import time
 
 # Styling constants
@@ -39,7 +40,6 @@ DEFAULT_DUMP_FILE = PROJECT_ROOT / "database_backup.dump"
 ALT_DUMP_PATH = Path("/Users/sharjeelahmed/fyprecovery")
 
 REQUIRED_EEG_LIBS = ["pylsl", "muselsl"]
-DEFAULT_MODELS = ["qwen2.5:7b-instruct", "nomic-embed-text"]
 
 
 def print_banner():
@@ -159,7 +159,7 @@ def update_env_file(updates: dict):
 # -------------------------------------------------------------
 # STEP 1: Python Libraries & EEG Device Connectors
 # -------------------------------------------------------------
-def check_and_install_libraries():
+def check_and_install_libraries(download=False):
     log_step("Checking Python Dependencies & EEG Device Libraries")
     python_bin, pip_bin = get_python_and_pip()
     log_info(f"Using Python: {python_bin}")
@@ -169,6 +169,8 @@ def check_and_install_libraries():
         log_info(f"Verifying project packages from {REQ_FILE.name}...")
         try:
             cmd = [python_bin, "-m", "pip", "install", "-r", str(REQ_FILE)]
+            if not download:
+                cmd.extend(["--no-index", "--disable-pip-version-check"])
             res = subprocess.run(cmd, capture_output=True, text=True)
             if res.returncode == 0:
                 log_success("All core dependencies from requirements.txt are installed.")
@@ -185,6 +187,8 @@ def check_and_install_libraries():
             res = subprocess.run([python_bin, "-c", f"import {lib}"], capture_output=True)
             if res.returncode == 0:
                 log_success(f"EEG library '{lib}' is installed and importable.")
+            elif not download:
+                log_warn(f"Optional EEG library '{lib}' is missing. Offline setup skipped the download.")
             else:
                 log_info(f"Installing missing EEG library '{lib}'...")
                 install_res = subprocess.run([python_bin, "-m", "pip", "install", lib], capture_output=True, text=True)
@@ -199,7 +203,18 @@ def check_and_install_libraries():
 # -------------------------------------------------------------
 # STEP 2: Ollama and LLM Models
 # -------------------------------------------------------------
-def check_and_setup_ollama():
+def local_ollama_running():
+    connection = HTTPConnection("127.0.0.1", 11434, timeout=3)
+    try:
+        connection.request("GET", "/api/tags")
+        return connection.getresponse().status == 200
+    except OSError:
+        return False
+    finally:
+        connection.close()
+
+
+def check_and_setup_ollama(download=False):
     log_step("Checking Ollama System Installation & Models")
     ollama_bin = find_executable("ollama")
 
@@ -210,15 +225,9 @@ def check_and_setup_ollama():
 
     log_success(f"Ollama binary found at: {ollama_bin}")
 
-    # Check if Ollama service is running
-    is_running = False
-    try:
-        req = urllib.request.Request("http://127.0.0.1:11434/api/tags")
-        with urllib.request.urlopen(req, timeout=3) as resp:
-            if resp.status == 200:
-                is_running = True
-    except Exception:
-        is_running = False
+    os.environ["OLLAMA_HOST"] = "127.0.0.1:11434"
+    os.environ["OLLAMA_NO_CLOUD"] = "1"
+    is_running = local_ollama_running()
 
     if not is_running:
         log_info("Ollama service is not running. Attempting to start 'ollama serve' in background...")
@@ -227,13 +236,9 @@ def check_and_setup_ollama():
             # Wait up to 8 seconds
             for _ in range(8):
                 time.sleep(1)
-                try:
-                    with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=2) as r:
-                        if r.status == 200:
-                            is_running = True
-                            break
-                except Exception:
-                    continue
+                if local_ollama_running():
+                    is_running = True
+                    break
         except Exception as e:
             log_warn(f"Could not auto-start Ollama service: {e}")
 
@@ -259,16 +264,18 @@ def check_and_setup_ollama():
 
     # Models required by the advisor
     env_vals = read_env_values()
-    eng_model = env_vals.get("OLLAMA_MODEL_ENGLISH", "qwen2.5:7b-instruct")
-    urdu_model = env_vals.get("OLLAMA_MODEL_ROMAN_URDU", "qwen2.5:7b-instruct")
-    models_to_check = list(set([eng_model, urdu_model] + DEFAULT_MODELS))
+    default_model = env_vals.get("OLLAMA_MODEL", "qwen2.5:7b-instruct")
+    models_to_check = {
+        default_model, "nomic-embed-text",
+        env_vals.get("OLLAMA_MODEL_ENGLISH", default_model),
+        env_vals.get("OLLAMA_MODEL_ROMAN_URDU", default_model),
+    }
 
     for model in models_to_check:
-        base_name = model.split(":")[0]
-        has_model = any(m == model or m.startswith(f"{base_name}:") or m == base_name for m in installed_models)
-
-        if has_model:
+        if model in installed_models:
             log_success(f"Model '{model}' is present.")
+        elif not download:
+            log_warn(f"Model '{model}' is missing. Offline setup skipped the download.")
         else:
             log_info(f"Model '{model}' is missing. Pulling model (this may take a few minutes)...")
             pull_res = subprocess.run([ollama_bin, "pull", model])
@@ -401,13 +408,16 @@ def check_knowledge_base():
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Set up the local environment and restore the database backup.")
+    parser.add_argument("--download", action="store_true", help="Allow package and Ollama model downloads during setup.")
+    args = parser.parse_args()
     print_banner()
 
     # Step 1: Python Libraries & EEG
-    check_and_install_libraries()
+    check_and_install_libraries(args.download)
 
     # Step 2: Ollama & Models
-    check_and_setup_ollama()
+    check_and_setup_ollama(args.download)
 
     # Step 3: Database & Backup
     setup_database()

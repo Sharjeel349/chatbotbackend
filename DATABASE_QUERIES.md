@@ -264,7 +264,7 @@ ORDER BY u.name, c.course_id;
 
 **Implementation Summary:**
 1. **Schema Update:** Added `course_id VARCHAR(20)` + `idx_chat_message_course_id` to `chat_message`.
-2. **Auto-Tagging on Save:** `resolve_message_course_id()` in `FYP2/services/voice_service.py` tags incoming User messages inside `save_voice_messages` and `chat_service.save_chat_message`.
+2. `FYP2/services/chatbot/message_service.py` saves individual messages with `save_chat_message()` and full chat exchanges with `save_exchange()`. Both use `resolve_message_course_id()` from `FYP2/services/course_service.py` to tag student questions.
 3. **Historical Backfill:** `FYP2/scripts/backfill_message_courses.py` populates `course_id` for existing messages.
 4. **Teacher API & UI:** `GET /api/teacher/{teacher_id}/subject-stress` + `stressed_students_count` in `GET /api/teacher/{teacher_id}/courses` and Subject-Wise Stress Radar in `CourseAnalyticsView.swift`.
 

@@ -14,10 +14,12 @@ from typing import Any, Dict, List, Optional, Tuple
 import pyttsx3
 from pydub import AudioSegment
 
+from FYP2.core.config import AUDIO_DIR
+from FYP2.services.voice.roman_urdu_service import URDU_LANGUAGE_CODES
+
 logger = logging.getLogger(__name__)
 
-BASE_DIR = Path(__file__).resolve().parents[1]
-SAMPLES_DIR = BASE_DIR / "static" / "audio" / "samples"
+SAMPLES_DIR = AUDIO_DIR / "samples"
 SAMPLES_DIR.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_SAMPLE_TEXT = (
@@ -352,7 +354,7 @@ def synthesize_sample(voice: str, text: Optional[str] = None) -> Tuple[Path, str
 
         if ok and temp_raw.exists() and temp_raw.stat().st_size > 1024:
             segment = AudioSegment.from_file(str(temp_raw))
-            segment.export(str(out_path), format="wav")
+            segment.export(str(out_path), format="wav").close()
             temp_raw.unlink(missing_ok=True)
             elapsed = round((time.perf_counter() - started) * 1000)
             return out_path, audio_url, elapsed
@@ -376,3 +378,105 @@ def prewarm_default_voices() -> None:
                 logger.debug("Could not prewarm voice %s: %s", voice_name, e)
     except Exception as exc:
         logger.warning("Pre-warming voices error: %s", exc)
+
+
+def select_tts_voice(
+    engine: pyttsx3.Engine,
+    language: str = "english",
+    detected_language: str = "en",
+) -> str | None:
+    """Select the most suitable voice for speech synthesis.
+
+    If the user language is Urdu or Roman Urdu (even if the generated reply uses Latin/English alphabet),
+    pyttsx3 is instructed to use an Urdu or Hindi voice (e.g., Lekha on macOS, Kalpana on Windows, or hi/ur)
+    so that phonetics and pronunciation sound natural instead of being mispronounced with a Western English accent.
+    """
+    try:
+        voices = engine.getProperty("voices")
+    except Exception:
+        return None
+
+    if not voices:
+        return None
+
+    is_urdu_or_hindi = (
+        language == "roman_urdu"
+        or (bool(detected_language) and detected_language.lower() in URDU_LANGUAGE_CODES)
+        or (bool(detected_language) and detected_language.lower() in ("ur", "hi", "urdu", "hindi", "pa"))
+    )
+
+    if is_urdu_or_hindi:
+        # 1. Search for Urdu voice
+        for v in voices:
+            langs = [str(l).lower() for l in getattr(v, "languages", [])]
+            vid = v.id.lower()
+            vname = v.name.lower()
+            if any("ur" in l for l in langs) or "urdu" in vid or "urdu" in vname:
+                return v.id
+
+        # 2. Search for Hindi voice (e.g. Lekha on macOS, Kalpana on Windows)
+        for v in voices:
+            langs = [str(l).lower() for l in getattr(v, "languages", [])]
+            vid = v.id.lower()
+            vname = v.name.lower()
+            if any("hi" in l for l in langs) or "hindi" in vid or "hindi" in vname or "lekha" in vid or "kalpana" in vid:
+                return v.id
+
+        # 3. Fallback to Indian English (e.g. Rishi on macOS, en_IN)
+        for v in voices:
+            langs = [str(l).lower() for l in getattr(v, "languages", [])]
+            vid = v.id.lower()
+            vname = v.name.lower()
+            if any("en_in" in l or "en-in" in l for l in langs) or "rishi" in vid or "en-in" in vid:
+                return v.id
+
+    # For English:
+    for v in voices:
+        langs = [str(l).lower() for l in getattr(v, "languages", [])]
+        vname = v.name.lower()
+        vid = v.id.lower()
+        if any(l in ("en_us", "en-us", "en_gb", "en-gb") for l in langs) and any(
+            n in vname or n in vid for n in ("samantha", "daniel", "karen", "alex", "ava", "rishi")
+        ):
+            return v.id
+
+    return None
+
+
+def synthesize_speech(
+    text: str,
+    output_path: Path,
+    language: str = "english",
+    detected_language: str = "en",
+    preferred_voice: str | None = None,
+) -> bool:
+    try:
+        is_urdu_or_hindi = (
+            language == "roman_urdu"
+            or (bool(detected_language) and detected_language.lower() in URDU_LANGUAGE_CODES)
+            or (bool(detected_language) and detected_language.lower() in ("ur", "hi", "urdu", "hindi", "pa"))
+        )
+
+        # If student has a preferred voice saved, use it! Otherwise pick best default
+        if preferred_voice and preferred_voice.strip():
+            chosen_voice = preferred_voice.strip()
+        else:
+            chosen_voice = "Lekha" if is_urdu_or_hindi else "Samantha"
+
+        logger.info(
+            "Synthesizing speech reply with voice='%s' (language='%s', detected='%s')",
+            chosen_voice,
+            language,
+            detected_language,
+        )
+
+        tts_text = strip_markdown_for_tts(text)
+        wav_path, _, _ = synthesize_sample(chosen_voice, tts_text)
+        if wav_path.exists():
+            shutil.copyfile(wav_path, output_path)
+            return output_path.exists()
+
+        return False
+    except Exception:
+        logger.exception("Text-to-speech failed")
+        return False

@@ -1,16 +1,19 @@
-"""Index Markdown knowledge files into the local Chroma collection."""
+"""Refresh the chatbot and LangChain indexes from local Markdown files."""
 
 import hashlib
+import sys
 from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from FYP2.core.config import BASE_DIR, CHROMA_DIR, EMBED_MODEL, KNOWLEDGE_DIR, LOCAL_OLLAMA
+from FYP2.core.ollama import local_models
+from FYP2.services.chatbot.knowledge_service import get_chroma_collection
 
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_ollama import OllamaEmbeddings
-
-
-BASE_DIR = Path(__file__).resolve().parents[1]
-KNOWLEDGE_DIR = BASE_DIR / "knowledge"
-CHROMA_DIR = BASE_DIR / "chroma_db"
 
 
 def load_documents():
@@ -36,9 +39,19 @@ def main():
     if not documents:
         raise SystemExit("No Markdown files found in FYP2/knowledge")
 
+    if EMBED_MODEL not in local_models():
+        raise SystemExit(f"Missing local embedding model {EMBED_MODEL}")
+
+    if get_chroma_collection() is None:
+        raise SystemExit("Could not update the chatbot policy index")
+
     vectorstore = Chroma(
         persist_directory=str(CHROMA_DIR),
-        embedding_function=OllamaEmbeddings(model="nomic-embed-text"),
+        embedding_function=OllamaEmbeddings(
+            model=EMBED_MODEL,
+            base_url=LOCAL_OLLAMA,
+            client_kwargs={"trust_env": False, "follow_redirects": False},
+        ),
     )
     vectorstore.add_documents(documents=documents, ids=ids)
     print(f"Indexed {len(documents)} university knowledge sections.")

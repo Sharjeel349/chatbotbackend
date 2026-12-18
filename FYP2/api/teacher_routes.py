@@ -1,11 +1,15 @@
 import logging
+from datetime import date
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 
+from FYP2.core.config import BASE_DIR
 from FYP2.core.database import get_db
 from FYP2.models import teacher_models
 from FYP2.services import teacher_service
+from FYP2.services.analytics import stress_service, strictness_service, trend_service
 
 logger = logging.getLogger(__name__)
 
@@ -41,13 +45,57 @@ def get_cognitive_analytics(teacher_id: int, db=Depends(get_db)):
     """
     Retrieve real-time and aggregated EEG mind-state analytics (Attentive, Confused, Stressed, Neutral).
     """
-    return teacher_service.get_eeg_cognitive_analytics(teacher_id, db)
+    return stress_service.get_eeg_cognitive_analytics(teacher_id, db)
 
 
 @router.get("/{teacher_id}/courses", response_model=List[teacher_models.TeacherCourseOffering])
 def get_teacher_courses(teacher_id: int, db=Depends(get_db)):
     """List courses enrolled by students in the class sections advised by this advisor."""
     return teacher_service.get_teacher_courses(teacher_id, db)
+
+
+@router.get("/courses", response_model=List[teacher_models.CourseOption])
+def get_course_options(db=Depends(get_db)):
+    """Course picker for teacher strictness, with active offerings first."""
+    return strictness_service.get_course_options(db)
+
+
+@router.get("/courses/{course_id}/strictness", response_model=teacher_models.CourseStrictness)
+def get_course_strictness(course_id: str, db=Depends(get_db)):
+    """Compare current teachers using historical D/F rates for this course.
+
+    The A, B, C, D, F and combined df_rate percentages cover all completed
+    grades for this teacher and course. They are null if there are no grades.
+    Only observed_df_rate and expected_df_rate use GPA-matched groups.
+    The difference is in percentage points. A known course without active
+    offerings returns an empty list of teachers.
+    """
+    report = strictness_service.get_course_strictness(course_id, db)
+    if report is None:
+        raise HTTPException(status_code=404, detail="Course not found")
+    return report
+
+
+@router.get("/{teacher_id}/query-trends", response_model=teacher_models.QueryTrends)
+def get_query_trends(
+    teacher_id: int,
+    days: int = Query(30, ge=1, le=365),
+    end_date: Optional[date] = None,
+    db=Depends(get_db),
+):
+    """Compare advisees' question topics with the preceding period of equal length.
+
+    The end date is inclusive. Each topic's daily counts follow the dates array.
+    The percentage change is null when there was no previous activity.
+    Suggestive questions ask for advice. Pending questions await classification.
+    """
+    return trend_service.get_query_trends(teacher_id, days, end_date, db)
+
+
+@router.get("/{teacher_id}/query-trends/dashboard", response_class=FileResponse)
+def query_trends_dashboard(teacher_id: int):
+    """View the advisor's topic breakdown and daily activity."""
+    return FileResponse(BASE_DIR / "static" / "query_trends.html")
 
 
 @router.get("/{teacher_id}/subject-stress", response_model=List[teacher_models.SubjectStressItem])
@@ -58,7 +106,7 @@ def get_subject_wise_stress(
     db=Depends(get_db),
 ):
     """Return subject-wise stressed students grouped by course for this advisor's class."""
-    return teacher_service.get_subject_wise_stress(teacher_id, course_id, scope, db)
+    return stress_service.get_subject_wise_stress(teacher_id, course_id, scope, db)
 
 
 @router.get("/student/{student_id}/brief", response_model=teacher_models.StudentAcademicBrief)

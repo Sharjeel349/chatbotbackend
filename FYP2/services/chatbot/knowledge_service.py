@@ -3,18 +3,11 @@ from __future__ import annotations
 import logging
 import re
 from functools import lru_cache
-from pathlib import Path
-from typing import Any
 
-import requests
+from FYP2.core import ollama
+from FYP2.core.config import CHROMA_DIR, EMBED_MODEL, KNOWLEDGE_DIR
 
 logger = logging.getLogger(__name__)
-
-BASE_DIR = Path(__file__).resolve().parents[1]
-KNOWLEDGE_DIR = BASE_DIR / "knowledge"
-CHROMA_DIR = BASE_DIR / "chroma_db"
-OLLAMA_EMBED_URL = "http://127.0.0.1:11434/api/embeddings"
-EMBED_MODEL = "nomic-embed-text"
 
 _RETRIEVAL_STOPWORDS = {
     "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for", "from",
@@ -37,13 +30,22 @@ EXPANSIONS = {
     "حاضری": "attendance",
     "امتحان": "exam examination",
     "داخلہ": "admission eligibility",
-    "فیس": "fee installment",
+    "فیس": "fee",
+    "سکالرشپ": "scholarship",
+    "مالی امداد": "financial aid",
+    "ریفنڈ": "fee refund",
+    "فیس واپس": "fee refund",
     "قسط": "installment fee",
     "نقل": "cheating penalty",
     "hazri": "attendance",
     "haziri": "attendance",
     "chutti": "leave attendance",
     "dakhla": "admission eligibility",
+    "scholarships": "scholarship",
+    "refund": "fee refund",
+    "fee wapas": "fee refund",
+    "fees wapas": "fee refund",
+    "installment": "fee payment installment",
     "qist": "installment fee",
     "qiston": "installment fee",
     "kist": "installment fee",
@@ -100,10 +102,11 @@ def get_knowledge_sections() -> list[str]:
 
 def _get_local_embedding(text: str) -> list[float] | None:
     try:
-        res = requests.post(
-            OLLAMA_EMBED_URL,
+        res = ollama.post(
+            "embeddings",
             json={"model": EMBED_MODEL, "prompt": text},
-            timeout=3,
+            # A cold local model can take a few seconds to load alongside Qwen.
+            timeout=(3, 30),
         )
         if res.status_code == 200:
             return res.json().get("embedding")
@@ -118,21 +121,31 @@ def get_chroma_collection():
         import chromadb
 
         client = chromadb.PersistentClient(path=str(CHROMA_DIR))
-        col = client.get_or_create_collection("biit_policies")
-        if col.count() == 0:
-            sections = get_knowledge_sections()
-            docs, ids, metadatas, embeddings = [], [], [], []
-            for i, sec in enumerate(sections):
-                heading = sec.splitlines()[0].replace("#", "").strip()
-                emb = _get_local_embedding(sec)
-                if emb:
-                    docs.append(sec)
-                    ids.append(f"sec_{i}")
-                    metadatas.append({"heading": heading})
-                    embeddings.append(emb)
-            if docs:
-                col.add(ids=ids, documents=docs, metadatas=metadatas, embeddings=embeddings)
-                logger.info("Indexed %d policy sections into persistent ChromaDB", len(docs))
+        col = client.get_or_create_collection("biit_policies", embedding_function=None)
+        # Inserting a Markdown section can also move later sections to new IDs.
+        stored = col.get(include=["documents"])
+        existing = dict(zip(stored["ids"], stored["documents"]))
+        changes = {
+            f"sec_{i}": section
+            for i, section in enumerate(get_knowledge_sections())
+            if existing.get(f"sec_{i}") != section
+        }
+        if changes:
+            docs = list(changes.values())
+            embeddings = []
+            for doc in docs:
+                embedding = _get_local_embedding(doc)
+                if not embedding:
+                    logger.warning("Policy embeddings unavailable, using Markdown search")
+                    return None
+                embeddings.append(embedding)
+            col.upsert(
+                ids=list(changes),
+                documents=docs,
+                metadatas=[{"heading": doc.splitlines()[0].lstrip("# ")} for doc in docs],
+                embeddings=embeddings,
+            )
+            logger.info("Updated %d policy sections in ChromaDB", len(docs))
         return col
     except Exception:
         logger.exception("ChromaDB initialization failed, falling back to lexical retrieval")
@@ -169,7 +182,7 @@ def lexical_search(query: str) -> str:
     return ranked[0][1][:1500].strip()
 
 
-def retrieve_policy_knowledge(query: str) -> str:
+def retrieve_knowledge(query: str) -> str:
     """Retrieve policy knowledge using offline Hybrid Search (ChromaDB + Lexical fallback)."""
     # 1. Try dense vector search using local ChromaDB
     try:

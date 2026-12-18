@@ -23,9 +23,41 @@
 - **Unapproved Absence**: Skipping a semester without prior official approval results in cancellation of admission.
 - **CMS Registration**: Departments must cancel a ceased student's registration on CMS immediately upon result declaration.
 
+## Scholarship Policy, Tuition Discounts and Financial Aid
+BIIT's Fall 2026 and Spring 2027 admission advertisements list these tuition discounts based on marks in the qualifying examination (Intermediate).
+
+- Students with **90% marks or above** receive **80% off tuition fees**.
+- Students with **80% marks or above but below 90%** can receive **up to 40% off tuition fees**.
+- BIIT offers merit-based and need-based financial aid on a case-by-case basis.
+
+### Roman Urdu
+BIIT ke Fall 2026 aur Spring 2027 ke admission ads ke mutabiq, scholarship Intermediate ke marks par milti hai.
+
+- **90% ya zyada** marks par tuition fees mein **80% discount** milta hai.
+- **80% ya zyada lekin 90% se kam** marks par tuition fees mein **40% tak discount** mil sakta hai.
+- Merit aur zaroorat ki bunyaad par financial aid ka faisla har student ke liye alag hota hai.
+
 ## Fee Payment and Installment Options
 - **Installment Facility**: Semester tuition fee may be paid in 2, 3, or 4 installments at the student's choice.
 - **Dues Clearance**: All fee installments must be cleared before exam datesheets and admit slips are issued.
+
+## Fee Refund Policy
+Under Section 10.5 of the BIIT Prospectus, the one-time admission fee is **non-refundable**. Semester fee refunds depend on the number of days since classes began. The first day of classes counts as day 1.
+
+- Days 1–10 qualify for a **100%** refund of semester fees.
+- Days 11–15 qualify for an **80%** refund of semester fees.
+- Days 16–20 qualify for a **60%** refund of semester fees.
+- Days 21–30 qualify for a **50%** refund of semester fees.
+- From day 31 onwards, there is **no refund** of semester fees.
+
+### Roman Urdu
+BIIT Prospectus ke Section 10.5 ke mutabiq, admission ki one-time fee **wapas nahi milti**. Semester fees ke refund ke liye classes ka pehla din, din 1 gina jata hai.
+
+- Din 1–10 tak semester fees ka **100%** wapas milta hai.
+- Din 11–15 tak semester fees ka **80%** wapas milta hai.
+- Din 16–20 tak semester fees ka **60%** wapas milta hai.
+- Din 21–30 tak semester fees ka **50%** wapas milta hai.
+- Din 31 se semester fees ka **koi refund nahi milta**.
 
 ## Degree Duration and Maximum Semesters
 - **Standard Program Duration**: Standard undergraduate program length is 8 semesters (4 years).
