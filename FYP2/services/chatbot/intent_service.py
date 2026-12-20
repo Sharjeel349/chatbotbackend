@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Optional, TypedDict
 
+from FYP2.services.chatbot.policy_service import published_title_match
 from FYP2.services.voice.roman_urdu_service import contains_urdu_script, transliterate_urdu_to_roman
 
 
@@ -238,6 +239,8 @@ SEMESTER_FREEZE_POLICY_PATTERNS = (
     "freeze policy",
     "semester freeze",
     "freeze semester",
+    "can i freeze my semester",
+    "can i freeze a semester",
     "freeze rules",
     "semester kaise freeze",
     "semester freeze karne",
@@ -336,7 +339,7 @@ class AdvisorState(TypedDict, total=False):
     profile: Optional[Dict[str, Any]]
     student_context: Optional[Dict[str, Any]]
     knowledge: str
-    fee_sections: list[str]
+    policy_ids: list[str]
     prompt: str
     model: str
     response: Optional[str]
@@ -356,6 +359,11 @@ def classify_intent_node(state: AdvisorState) -> dict[str, Any]:
     if is_irrelevant_query(normalized) or (romanized and is_irrelevant_query(romanized)):
         return {"intent": "irrelevant"}
 
+    # A specific published title takes priority over generic words like "refund".
+    policy_id = published_title_match(query)
+    if policy_id:
+        return {"intent": "named_policy", "policy_ids": [policy_id]}
+
     grading_word = re.search(
         r"\b(strict|stricter|strictest|strictness|strickness|lenient|leniency|sakht|sakhti)\b",
         f"{normalized} {romanized}",
@@ -369,12 +377,12 @@ def classify_intent_node(state: AdvisorState) -> dict[str, Any]:
                 "سکالرشپ", "وظیفہ", "مالی امداد")) or (
         matches(("discount", "concession")) and matches(("fee", "tuition", "intermediate", "marks"))
     ):
-        fee_sections.append("## Scholarship Policy")
+        fee_sections.append("scholarship-policy-tuition-discounts-and-financial-aid")
     asks_for_refund = matches(("refund", "ریفنڈ", "فیس واپس")) or (
         matches(("fee", "tuition")) and matches(("wapas", "wapis", "waapas", "waapis"))
     )
     if asks_for_refund:
-        fee_sections.append("## Fee Refund Policy")
+        fee_sections.append("fee-refund-policy")
 
     # 2. Check for greetings
     words = re.findall(r"[a-z]+", romanized if romanized else normalized)
@@ -409,7 +417,7 @@ def classify_intent_node(state: AdvisorState) -> dict[str, Any]:
         return {"intent": "semester_freeze_policy"}
 
     if fee_sections:
-        return {"intent": "fee_policy", "fee_sections": fee_sections}
+        return {"intent": "fee_policy", "policy_ids": fee_sections}
 
     # 7. Check for course prerequisite inquiries
     if matches(COURSE_PREREQUISITE_PATTERNS):

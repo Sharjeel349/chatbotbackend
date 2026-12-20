@@ -8,6 +8,8 @@ __pycache__/
 .env
 FYP2/.env
 FYP2/chroma_db/
+FYP2/knowledge/admin_policies.json
+FYP2/knowledge/admin_policies.json.tmp
 FYP2/model_cache/
 FYP2/static/audio/*
 !FYP2/static/audio/.gitkeep

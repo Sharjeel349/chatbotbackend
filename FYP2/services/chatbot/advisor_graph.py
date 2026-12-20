@@ -11,7 +11,7 @@ from langgraph.graph import END, START, StateGraph
 from FYP2.core.config import OLLAMA_MODEL_ENGLISH, OLLAMA_MODEL_ROMAN_URDU
 from FYP2.services.chatbot.course_answers import (
     handle_cgpa_policy_node, handle_course_drop_policy_node, handle_course_prerequisite_node,
-    handle_fee_policy_node,
+    handle_policy_node,
     handle_semester_freeze_policy_node, handle_teacher_strictness_node,
 )
 from FYP2.services.chatbot.intent_service import AdvisorState, classify_intent_node, route_intent
@@ -116,7 +116,8 @@ def create_advisor_graph():
         "cgpa": handle_cgpa_node,
         "cgpa_policy": handle_cgpa_policy_node,
         "course_drop_policy": handle_course_drop_policy_node,
-        "fee_policy": handle_fee_policy_node,
+        "fee_policy": handle_policy_node,
+        "named_policy": handle_policy_node,
         "semester_freeze_policy": handle_semester_freeze_policy_node,
         "failed_courses": handle_failed_courses_node,
         "student_details": handle_student_details_node,

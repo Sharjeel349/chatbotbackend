@@ -64,6 +64,9 @@ BIIT Prospectus ke Section 10.5 ke mutabiq, admission ki one-time fee **wapas na
 - **Maximum Permissible Semesters**: Students are allowed up to a maximum limit of 12 registered semesters to complete all degree requirements.
 - **Drop Rule**: Any student who has not completed all degree requirements by the end of their 12th semester is permanently dropped from the program.
 
+### Roman Urdu
+Undergraduate degree aam tor par **8 semesters** (4 saal) ki hoti hai. Degree mukammal karne ke liye maximum **12 registered semesters** milte hain. Agar 12th semester ke akhir tak degree mukammal na ho to student ko program se permanently drop kar diya jata hai.
+
 ## Promotion, Academic Cease, and Semester Repeat Policy
 - **Promotion Requirement**: Promotion to the next semester requires meeting the minimum required cumulative CGPA and academic requirements.
 - **Academic Cease**: Falling below the required cumulative CGPA causes the student to be ceased from university rolls.
@@ -81,6 +84,19 @@ BIIT Prospectus ke Section 10.5 ke mutabiq, admission ki one-time fee **wapas na
   - **Semester 7**: Minimum cumulative CGPA required is **2.25**
   - **Semester 8 (Graduation)**: Minimum cumulative CGPA required is **2.50**
 - **Cease Condition**: A student whose cumulative CGPA falls below the required threshold for their respective semester is ceased from university rolls.
+
+### Roman Urdu
+Har semester ka minimum cumulative CGPA yeh hai.
+
+- Semester 2 mein **1.00**
+- Semester 3 mein **1.25**
+- Semester 4 mein **1.50**
+- Semester 5 mein **1.75**
+- Semester 6 mein **2.00**
+- Semester 7 mein **2.25**
+- Semester 8 mein graduation ke liye **2.50**
+
+Agar cumulative CGPA apne semester ki minimum requirement se kam ho to student ko academic cease lag jata hai.
 
 ## Attendance Policy and Leave Rules
 - **Attendance Mandate**: Minimum **75% attendance** is strictly mandatory in every registered course.
@@ -110,9 +126,23 @@ BIIT Prospectus ke Section 10.5 ke mutabiq, admission ki one-time fee **wapas na
 - **Dues Clearance and Freeze Fee**: All previous financial dues must be fully cleared, and the prescribed semester freeze fee must be paid before approval is granted.
 - **Resumption / Unfreezing Procedure**: To resume studies, the student must apply for re-joining / unfreezing before the start of the target semester and register with the corresponding regular session. Skipping beyond the approved freeze period without authorization leads to cancellation of admission.
 
+### Roman Urdu
+Pehla semester mukammal karne ke baad regular students semester freeze ke liye apply kar sakte hain. Pehle semester mein freeze ki ijazat nahi hoti.
+
+- Poori degree ke dauran maximum **2 semesters** freeze kar sakte hain, ikathay ya alag alag.
+- Freeze karne se degree ki **12 registered semesters** ki limit nahi barhti.
+- Semester shuru hone ke pehle **2 hafton** ke andar Academic Department ya Director Office mein application jama karwaein. Tamam pichle dues aur freeze fee ada karna zaroori hai.
+- Wapsi ke liye agla semester shuru hone se pehle rejoining ki application dein aur regular session mein register karein. Baghair ijazat dair karne se admission cancel ho jata hai.
+
 ## Course Drop and Course Withdrawal Policy
 - **Course Drop Period (Add/Drop)**: Students may drop a course within the first **2 weeks** of the semester. A course dropped during this add/drop period does not appear on the student's official transcript and incurs no academic penalty.
 - **Course Withdrawal Period**: After the add/drop deadline up to the **8th week (before Mid-Term exams)**, a student may withdraw from a course with official advisor approval. A grade of **'W'** will be recorded on the transcript. Grade 'W' does not affect CGPA, but course tuition fees are non-refundable.
 - **Dropped / Failed Courses ('F' Grade)**: In the university records, any course with a grade of **'F'** is classified as a dropped/failed course. Students are required to re-register and repeat all 'F' grade courses in subsequent semesters when offered.
 - **Minimum Credit Hour Ceiling**: A student cannot drop courses that reduce their registered semester credit load below the mandatory minimum of **15 credit hours**, unless special approval is granted by the Director.
+
+### Roman Urdu
+- **Add / Drop** ke liye semester shuru hone ke pehle **2 hafton** mein course drop kar sakte hain. Course transcript par nahi aata aur academic penalty nahi hoti.
+- Is ke baad 8th week tak (mid-term exams se pehle) advisor ki approval se withdraw kar sakte hain. Transcript par **W** grade aata hai jo CGPA par asar nahi daalta. Course ki tuition fee wapas nahi milti.
+- **F** grade wala course dobara offer hone par repeat karna lazmi hai.
+- Director ki khaas ijazat ke baghair course drop karne ke baad kam az kam **15 credit hours** rehne chahiye.
 

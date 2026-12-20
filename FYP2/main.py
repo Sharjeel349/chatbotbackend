@@ -17,7 +17,7 @@ import uvicorn
 from FYP2.core.config import BASE_DIR
 from FYP2.api import (
     auth_routes, chat_routes, docs_routes, eeg_routes, notification_routes,
-    psychiatrist_routes, student_routes, teacher_routes, voice_routes,
+    policy_routes, psychiatrist_routes, student_routes, teacher_routes, voice_routes,
 )
 from FYP2.scripts.backfill_message_topics import backfill_message_topics
 from FYP2.services.analytics.advice_service import run_advice_worker
@@ -74,6 +74,7 @@ app.mount(
 
 # Register routes
 app.include_router(auth_routes.router)
+app.include_router(policy_routes.router)
 app.include_router(student_routes.router)
 app.include_router(teacher_routes.router)
 app.include_router(chat_routes.router)

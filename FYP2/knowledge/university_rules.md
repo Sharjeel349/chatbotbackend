@@ -2,8 +2,7 @@
 
 ## Degree duration
 
-The current advisor prototype uses a maximum limit of 12 registered semesters
-for degree completion. When discussing a semester freeze, calculate the
+Use the published degree duration policy. When discussing a semester freeze, calculate the
 remaining duration from registered semesters and advise the student to confirm
 the final decision with the university administration.
 

@@ -8,6 +8,7 @@ from typing import Any
 from FYP2.services.analytics import strictness_service
 from FYP2.services.chatbot.course_answers import format_strictness
 from FYP2.services.chatbot.intent_service import AdvisorState
+from FYP2.services.chatbot.policy_service import get_policies
 from FYP2.services.course_service import extract_course_mention
 from FYP2.services.student_service import get_completed_credit_hours, get_failed_courses, get_student_profile
 
@@ -117,6 +118,21 @@ def handle_degree_node(state: AdvisorState) -> dict[str, Any]:
     language = state.get("language", "english")
     emotion = (state.get("emotion") or "").lower()
     query = (state.get("query") or "").lower()
+
+    # A revised duration rule may no longer allow the default 12 semesters.
+    duration = get_policies()["degree-duration-and-maximum-semesters"]
+    if duration.revision:
+        facts = []
+        if semester:
+            facts.append(f"Semester {semester}")
+        if cgpa != "N/A":
+            facts.append(f"CGPA {cgpa}")
+        if "completed_credits" in credits_summary:
+            facts.append(f"{completed_cr} credit hours")
+        if failed_courses:
+            facts.append("Failed courses: " + ", ".join(c.get("title", "") for c in failed_courses))
+        summary = " · ".join(facts)
+        return {"response": f"{summary}\n\n{duration.answer(language)}".strip(), "profile": profile}
 
     is_stressed = any(
         s in emotion for s in ["stress", "anxious", "frustrat", "sad", "fear", "panic", "overwhelm"]
@@ -249,6 +265,14 @@ def handle_cgpa_node(state: AdvisorState) -> dict[str, Any]:
 
     fails_ur = "Aap ka koi bhi course fail nahi hai aur record clean hai. " if has_zero_fails else f"Aap ke {len(failed_courses)} courses repeat karne wale hain. "
     fails_en = "You have zero failed courses and a clean academic record. " if has_zero_fails else f"You have {len(failed_courses)} courses to repeat. "
+
+    # Quote revised requirements instead of judging the student against the old 2.50 limit.
+    progression = get_policies()["minimum-cumulative-cgpa-progression-requirements"]
+    if progression.revision:
+        current = (profile or {}).get("cgpa")
+        label = "Aap ka current CGPA" if language == "roman_urdu" else "Your current CGPA"
+        fact = f"{label} **{current}**.\n\n" if current is not None else ""
+        return {"response": fact + progression.answer(language), "profile": profile}
 
     if cgpa_val >= 3.50:
         if language == "roman_urdu":

@@ -73,6 +73,39 @@ The API loads the speech model once at startup. `STT_BACKEND`, `WHISPER_MODEL`,
 `DEVICE` and `COMPUTE_TYPE` control recognition. If faster-whisper cannot
 load, the server tries OpenAI Whisper with the same model name.
 
+## Publishing university policies
+
+Sign in as Admin and open **University Policies** above the overall trends.
+Tap **+** to add a policy or select one to edit. Enter a descriptive title,
+the approved English wording and optionally a Roman Urdu translation. Tap
+**Publish** and confirm. The next question can use the updated wording.
+No model training, manual reindex or server restart is required after publishing.
+
+The editor lists student policies from `FYP2/knowledge/biit_student_policies.md`.
+Internal instructions in `university_rules.md` stay outside the editor. The
+server saves changes to `FYP2/knowledge/admin_policies.json` on its own disk.
+Back up this file separately when moving the backend. Git ignores it.
+Use the existing single-process server setup for local sessions and writes.
+
+| Admin endpoint | Purpose |
+| --- | --- |
+| `GET /api/admin/policies` | Fetch current policy text, IDs and revisions |
+| `POST /api/admin/policies` | Add a title, content and optional roman_urdu text |
+| `PUT /api/admin/policies/{id}` | Publish the complete replacement with its current revision |
+
+All three endpoints require the signed-in Admin's bearer token. Titles are
+limited to 120 characters and each language to 1,500 characters. Duplicate
+titles or outdated revisions return HTTP 409. Refresh before retrying an edit.
+
+After each successful publish, the backend starts a background update using
+local `nomic-embed-text` and ChromaDB. The app receives the saved policy
+without waiting for the model. Only new or changed sections need embeddings.
+Chat can use the published text immediately, including while indexing is in
+progress. If Ollama is unavailable, search uses the local text and retries
+indexing on a later search or publish. Editing a policy
+changes what the chatbot can quote. Academic records, eligibility calculations
+and advisor risk thresholds are managed separately.
+
 ## Chat history titles
 
 When the student opens Chat History, `GET /api/student/{student_id}/chat-sessions`

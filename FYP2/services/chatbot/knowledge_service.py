@@ -3,11 +3,14 @@ from __future__ import annotations
 import logging
 import re
 from functools import lru_cache
+from threading import Lock
 
 from FYP2.core import ollama
 from FYP2.core.config import CHROMA_DIR, EMBED_MODEL, KNOWLEDGE_DIR
+from FYP2.services.chatbot import policy_service
 
 logger = logging.getLogger(__name__)
+_index_lock = Lock()
 
 _RETRIEVAL_STOPWORDS = {
     "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for", "from",
@@ -87,17 +90,32 @@ EXPANSIONS = {
 }
 
 
-@lru_cache(maxsize=1)
-def get_knowledge_sections() -> list[str]:
-    sections: list[str] = []
+def _policy_text(policy) -> str:
+    text = f"## {policy.title}\n{policy.content}"
+    if policy.roman_urdu:
+        text += f"\n\n### Roman Urdu\n{policy.roman_urdu}"
+    return text
+
+
+def knowledge_files():
+    """Use the same effective policy text for live chat and manual index rebuilds."""
+    added = {}
     for path in sorted(KNOWLEDGE_DIR.glob("*.md")):
-        text = path.read_text(encoding="utf-8")
-        sections.extend(
-            section.strip()
-            for section in re.split(r"\n(?=## )", text)
-            if section.strip()
-        )
-    return sections
+        if path == policy_service.DEFAULTS:
+            bundled, added = policy_service.policy_groups()
+            sections = ["# BIIT Student Policies and Guidelines"]
+            sections.extend(_policy_text(policy) for policy in bundled.values())
+        else:
+            text = path.read_text(encoding="utf-8")
+            sections = [s.strip() for s in re.split(r"\n(?=## )", text) if s.strip()]
+        yield path, sections
+    # Appending keeps the existing Chroma section IDs stable on every new publish.
+    if added:
+        yield policy_service.PUBLISHED, [_policy_text(policy) for policy in added.values()]
+
+
+def get_knowledge_sections() -> list[str]:
+    return [section for _, sections in knowledge_files() for section in sections]
 
 
 def _get_local_embedding(text: str) -> list[float] | None:
@@ -116,7 +134,7 @@ def _get_local_embedding(text: str) -> list[float] | None:
 
 
 @lru_cache(maxsize=1)
-def get_chroma_collection():
+def get_chroma_collection(sections: tuple[str, ...] = ()):
     try:
         import chromadb
 
@@ -127,7 +145,7 @@ def get_chroma_collection():
         existing = dict(zip(stored["ids"], stored["documents"]))
         changes = {
             f"sec_{i}": section
-            for i, section in enumerate(get_knowledge_sections())
+            for i, section in enumerate(sections or get_knowledge_sections())
             if existing.get(f"sec_{i}") != section
         }
         if changes:
@@ -136,7 +154,7 @@ def get_chroma_collection():
             for doc in docs:
                 embedding = _get_local_embedding(doc)
                 if not embedding:
-                    logger.warning("Policy embeddings unavailable, using Markdown search")
+                    logger.warning("Policy embeddings unavailable, using local text search")
                     return None
                 embeddings.append(embedding)
             col.upsert(
@@ -152,7 +170,23 @@ def get_chroma_collection():
         return None
 
 
-def lexical_search(query: str) -> str:
+def refresh_policy_index(*, wait: bool = True):
+    """Serialize index updates. Student searches can use text while a publish is indexing."""
+    if not _index_lock.acquire(blocking=wait):
+        return get_knowledge_sections(), None
+    try:
+        # Read after taking the lock so queued publishes always use the latest text.
+        sections = tuple(get_knowledge_sections())
+        collection = get_chroma_collection(sections)
+        if collection is None:
+            # A temporary Ollama outage must not cache a failed refresh indefinitely.
+            get_chroma_collection.cache_clear()
+        return sections, collection
+    finally:
+        _index_lock.release()
+
+
+def lexical_search(query: str, sections=None) -> str:
     normalized = query.casefold()
     for source, replacement in EXPANSIONS.items():
         if source in normalized:
@@ -164,7 +198,7 @@ def lexical_search(query: str) -> str:
         return ""
 
     ranked: list[tuple[int, str]] = []
-    for section in get_knowledge_sections():
+    for section in sections or get_knowledge_sections():
         section_lower = section.casefold()
         section_terms = set(re.findall(r"[a-z0-9]+", section_lower))
         heading = section.splitlines()[0].casefold() if section else ""
@@ -179,24 +213,24 @@ def lexical_search(query: str) -> str:
     ranked.sort(key=lambda item: item[0], reverse=True)
     if not ranked:
         return ""
-    return ranked[0][1][:1500].strip()
+    return ranked[0][1][:1700].strip()
 
 
 def retrieve_knowledge(query: str) -> str:
     """Retrieve policy knowledge using offline Hybrid Search (ChromaDB + Lexical fallback)."""
+    sections, col = refresh_policy_index(wait=False)
     # 1. Try dense vector search using local ChromaDB
     try:
-        col = get_chroma_collection()
         if col is not None and col.count() > 0:
             q_emb = _get_local_embedding(query)
             if q_emb:
                 results = col.query(query_embeddings=[q_emb], n_results=2)
                 docs = results.get("documents", [[]])[0]
-                if docs:
+                if docs and all(doc in sections for doc in docs):
                     combined = "\n\n".join(docs)
-                    return combined[:1500].strip()
+                    return combined[:1700].strip()
     except Exception:
         logger.exception("Vector retrieval encountered an issue, defaulting to lexical search")
 
     # 2. Resilient lexical retrieval
-    return lexical_search(query)
+    return lexical_search(query, sections)
