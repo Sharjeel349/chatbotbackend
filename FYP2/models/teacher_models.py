@@ -141,11 +141,14 @@ class SubjectStressedStudentItem(BaseModel):
     latest_stress_at: Optional[datetime] = None
 
 
-class SubjectStressItem(BaseModel):
+class SubjectStressSummary(BaseModel):
     course_id: str
     course_title: str
     stressed_students_count: int
     stress_messages_count: int
+
+
+class SubjectStressItem(SubjectStressSummary):
     latest_stress_at: Optional[datetime] = None
     students: List[SubjectStressedStudentItem] = []
 

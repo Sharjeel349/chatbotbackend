@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from FYP2.core.database import safe_rollback
@@ -257,18 +257,40 @@ def get_eeg_cognitive_analytics(teacher_id: int, db_conn) -> Dict[str, Any]:
         cur.close()
 
 
+def get_overall_subject_stress(days: int, end_date: date | None, db_conn):
+    """Only course totals leave the database, including students without an advisor."""
+    end = end_date or date.today()
+    start = end - timedelta(days=days - 1)
+    with db_conn.cursor() as cur:
+        cur.execute("""
+            SELECT UPPER(cm.course_id) AS course_id,
+                   COALESCE(c.title, UPPER(cm.course_id)) AS course_title,
+                   COUNT(DISTINCT s.sid) AS stressed_students_count,
+                   COUNT(*) AS stress_messages_count
+            FROM Chat_Message cm
+            JOIN Chat_Session sess ON sess.session_id = cm.session_id
+            JOIN Student s ON s.sid = sess.student_id
+            LEFT JOIN (
+                SELECT UPPER(course_id) AS course_id, MAX(title) AS title
+                FROM Course
+                GROUP BY UPPER(course_id)
+            ) c ON c.course_id = UPPER(cm.course_id)
+            WHERE cm.sender = 'User' AND TRIM(cm.course_id) <> ''
+              AND UPPER(cm.emotion) LIKE '%%STRESS%%'
+              AND cm.timestamp >= %s AND cm.timestamp < %s
+            GROUP BY UPPER(cm.course_id), c.title
+            ORDER BY stressed_students_count DESC, stress_messages_count DESC, course_id
+        """, (start, end + timedelta(days=1)))
+        return cur.fetchall()
+
+
 def get_subject_wise_stress(
     teacher_id: int,
     course_id: Optional[str] = None,
     scope: str = "advisees",
     db_conn=None,
 ) -> List[Dict[str, Any]]:
-    """
-    Aggregate stressed students grouped by subject/course from Chat_Message.course_id.
-
-    Defaults to scope='advisees' (students in the advisor's assigned Class_Section).
-    Also supports scope='taught' or scope='all'.
-    """
+    """Individual details always stay within the advisor's assigned sections."""
     if not db_conn:
         return []
 
@@ -282,21 +304,18 @@ def get_subject_wise_stress(
     try:
         where_clauses = [
             "cm.sender = 'User'",
-            "cm.course_id IS NOT NULL",
+            "TRIM(cm.course_id) <> ''",
             "cm.emotion IS NOT NULL",
             "UPPER(cm.emotion) LIKE '%%STRESS%%'",
+            "cs.advisor_id = %s",
         ]
-        params: List[Any] = []
+        params: List[Any] = [teacher_id]
 
         if resolved_course_id:
             where_clauses.append("UPPER(cm.course_id) = %s")
             params.append(resolved_course_id.upper())
 
-        scope_norm = (scope or "all").strip().lower()
-        if scope_norm == "advisees":
-            where_clauses.append("cs.advisor_id = %s")
-            params.append(teacher_id)
-        elif scope_norm == "taught":
+        if scope == "taught":
             where_clauses.append(
                 """
                 EXISTS (
@@ -326,7 +345,7 @@ def get_subject_wise_stress(
             JOIN Chat_Session sess ON cm.session_id = sess.session_id
             JOIN Student s ON sess.student_id = s.sid
             JOIN Users u ON s.user_id = u.user_id
-            LEFT JOIN Class_Section cs ON s.section_id = cs.section_id
+            JOIN Class_Section cs ON s.section_id = cs.section_id
             LEFT JOIN (
                 SELECT UPPER(course_id) AS course_id, MAX(title) AS title
                 FROM Course

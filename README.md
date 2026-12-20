@@ -208,6 +208,32 @@ rates and difference are null. The API keeps `Insufficient data` in
 The levels describe historical outcomes
 and cannot establish why students received those grades.
 
+## Stress by subject
+
+Sign in as Admin and open **Stress by Subject** below **University Policies**.
+The report starts with the time period from Overall Question Trends. Select
+7, 30 or 90 days and an inclusive end date. Switch between **Students** and
+**Messages** to compare up to six subjects with the highest counts. The list
+below the chart includes every subject with matching messages.
+
+Only student messages with a course ID and a stress label count. A student
+with four matching messages for one course contributes one student and four
+messages to that course. The same student can appear in several courses.
+These counts describe chat activity. They cannot establish that a subject
+caused stress or determine the share of enrolled students affected.
+
+| Request | Access and result |
+| --- | --- |
+| `GET /api/teacher/subject-stress?days=30&end_date=2026-12-20` | Admin only. Course ID, title, distinct student count and message count across all students, including those without an advisor. |
+| `GET /api/teacher/{teacher_id}/subject-stress` | Signed-in advisor only. All-time counts and student details for their assigned sections. |
+| `GET /api/teacher/{teacher_id}/courses` | Signed-in advisor only. Course analytics and the existing stress counts for their assigned sections. |
+
+Send the login response's `advisor_token` as a Bearer token on these requests.
+The Admin endpoint defaults to 30 days ending today. The advisor endpoint
+accepts an optional `course_id`. The default scope is `advisees`, and `taught`
+further narrows that group to courses taught by the advisor. Requests for
+`scope=all` or `scope=overall` on the advisor detail endpoint are rejected.
+
 ## Advisor question trends
 
 In the iOS app, open **Advisor Portal → Question Trends**. The report covers all

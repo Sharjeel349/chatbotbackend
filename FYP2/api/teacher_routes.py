@@ -1,6 +1,6 @@
 import logging
 from datetime import date
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import FileResponse
@@ -51,8 +51,15 @@ def get_cognitive_analytics(teacher_id: int, db=Depends(get_db)):
 
 
 @router.get("/{teacher_id}/courses", response_model=List[teacher_models.TeacherCourseOffering])
-def get_teacher_courses(teacher_id: int, db=Depends(get_db)):
+def get_teacher_courses(
+    teacher_id: int,
+    response: Response,
+    credentials=Depends(HTTPBearer(auto_error=False)),
+    db=Depends(get_db),
+):
     """List courses enrolled by students in the class sections advised by this advisor."""
+    require_advisor(credentials, teacher_id)
+    response.headers["Cache-Control"] = "private, no-store"
     return teacher_service.get_teacher_courses(teacher_id, db)
 
 
@@ -139,14 +146,32 @@ def get_suggestive_questions(
     return trend_service.get_suggestive_questions(teacher_id, days, end_date, db)
 
 
+@router.get("/subject-stress", response_model=List[teacher_models.SubjectStressSummary])
+def get_overall_subject_stress(
+    response: Response,
+    days: int = Query(30, ge=1, le=365),
+    end_date: Optional[date] = None,
+    credentials=Depends(HTTPBearer(auto_error=False)),
+    db=Depends(get_db),
+):
+    """Counts per subject across all students. Only Admins can access this summary."""
+    require_report_role(credentials, "admin")
+    response.headers["Cache-Control"] = "private, no-store"
+    return stress_service.get_overall_subject_stress(days, end_date, db)
+
+
 @router.get("/{teacher_id}/subject-stress", response_model=List[teacher_models.SubjectStressItem])
 def get_subject_wise_stress(
     teacher_id: int,
+    response: Response,
     course_id: Optional[str] = None,
-    scope: str = "advisees",
+    scope: Literal["advisees", "taught"] = "advisees",
+    credentials=Depends(HTTPBearer(auto_error=False)),
     db=Depends(get_db),
 ):
     """Return subject-wise stressed students grouped by course for this advisor's class."""
+    require_advisor(credentials, teacher_id)
+    response.headers["Cache-Control"] = "private, no-store"
     return stress_service.get_subject_wise_stress(teacher_id, course_id, scope, db)
 
 
