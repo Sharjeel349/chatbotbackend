@@ -5,8 +5,9 @@ from unittest.mock import MagicMock, patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from FYP2.api import teacher_routes
+from FYP2.api import auth_routes, teacher_routes
 from FYP2.core.database import get_db
+from FYP2.services import auth_service
 from FYP2.services.analytics import trend_service
 from FYP2.services.chatbot import message_service
 
@@ -69,6 +70,7 @@ class TrendApiTests(unittest.TestCase):
         self.db = MagicMock()
         self.cur = self.db.cursor.return_value.__enter__.return_value
         app = FastAPI()
+        app.include_router(auth_routes.router)
         app.include_router(teacher_routes.router)
         app.dependency_overrides[get_db] = lambda: self.db
         self.client = TestClient(app)
@@ -79,7 +81,7 @@ class TrendApiTests(unittest.TestCase):
             return dict(day=date(2026, 12, day), student_id=student, topic=topic,
                         discovered_topic=suggested, stressed=stress, is_suggestive=advice)
 
-        self.cur.fetchall.return_value = [
+        messages = [
             message(7, "student-one", "failed_courses", advice=True),
             message(8, "student-one", "cgpa"),
             message(9, "student-one", "failed_courses", stress=True, advice=True),
@@ -87,9 +89,12 @@ class TrendApiTests(unittest.TestCase):
             message(10, "student-two", "other", "Scholarships", advice=True),
             message(10, "student-two", "other"),
         ]
+        self.cur.fetchall.side_effect = [messages, []]
         response = self.client.get(self.path + "?days=2&end_date=2026-12-10")
         self.assertEqual(response.status_code, 200)
         data = response.json()
+        self.assertEqual(data["scope"], "advisees")
+        self.assertEqual(data["teacher_id"], 12)
         self.assertEqual(data["dates"], ["2026-12-09", "2026-12-10"])
         self.assertEqual(data["total_questions"], 4)
         self.assertEqual(data["unique_students"], 2)
@@ -111,11 +116,53 @@ class TrendApiTests(unittest.TestCase):
         self.assertEqual(topics["Scholarships"]["source"], "discovered")
         self.assertIsNone(topics["Scholarships"]["change_percent"])
         self.assertNotIn("student-one", response.text)
-        sql, params = self.cur.execute.call_args.args
+        sql, params = self.cur.execute.call_args_list[0].args
         self.assertIn("cs.advisor_id = %s", sql)
         self.assertIn("cm.sender = 'User'", sql)
         self.assertNotIn("message_text", sql)
-        self.assertEqual(params, (12, date(2026, 12, 7), date(2026, 12, 11)))
+        self.assertEqual(params, ("advisees", 12, date(2026, 12, 7), date(2026, 12, 11)))
+
+    def login(self, role):
+        user = dict(role=role, teacher_id=12 if role == "Teacher" else None, user_id=81, name="Test")
+        with patch.object(auth_service, "authenticate_user", return_value=user):
+            response = self.client.post("/api/auth/login", json={"email": "test@example.com", "password": "test"})
+        return {"Authorization": "Bearer " + response.json()["advisor_token"]}
+
+    def test_overall_requires_admin_and_does_not_expose_individual_questions(self):
+        path = "/api/teacher/query-trends?scope=overall&days=7&end_date=2026-12-20"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.assertEqual(self.client.get(path, headers=self.login("Teacher")).status_code, 403)
+        headers = self.login("Admin")
+        self.assertEqual(self.client.get("/api/teacher/12/suggestive-questions", headers=headers).status_code, 403)
+        self.cur.execute.assert_not_called()
+        self.cur.fetchall.return_value = [
+            dict(day=date(2026, 12, 20), student_id=student, topic="failed_courses",
+                 discovered_topic=None, stressed=False, is_suggestive=True)
+            for student in ("student-one", "student-two")
+        ]
+        result = self.client.get(path, headers=headers)
+        self.assertEqual(result.status_code, 200)
+        data = result.json()
+        self.assertEqual(data["scope"], "overall")
+        self.assertIsNone(data["teacher_id"])
+        self.assertEqual(data["unique_students"], 2)
+        self.assertEqual(data["suggestive_questions"], 2)
+        self.assertNotIn("student-one", result.text)
+        sql, params = self.cur.execute.call_args.args
+        self.assertNotIn("message_text", sql)
+        self.assertEqual(params, ("overall", None, date(2026, 12, 7), date(2026, 12, 21)))
+        self.client.post("/api/auth/logout", headers=headers)
+        self.assertEqual(self.client.get(path, headers=headers).status_code, 401)
+
+    def test_scope_validation_and_existing_route(self):
+        self.cur.fetchall.return_value = []
+        self.assertEqual(self.client.get(self.path + "?scope=advisees").json()["teacher_id"], 12)
+        self.assertEqual(self.client.get(self.path + "?scope=all").status_code, 422)
+        self.assertEqual(self.client.get("/api/teacher/query-trends").status_code, 422)
+        self.assertEqual(self.client.get(self.path + "?scope=overall").status_code, 401)
+        result = self.client.get(self.path + "?scope=overall", headers=self.login("Admin"))
+        self.assertEqual(result.json()["scope"], "overall")
+        self.assertIsNone(result.json()["teacher_id"])
 
     def test_empty_and_invalid_ranges(self):
         self.cur.fetchall.return_value = []

@@ -3,10 +3,43 @@ import hashlib
 import hmac
 import logging
 import os
+import secrets
+import time
+from threading import Lock
 
 
 logger = logging.getLogger(__name__)
 PASSWORD_PREFIX = "pbkdf2_sha256"
+
+# Report permissions come from the signed-in account, never the URL.
+_report_sessions = {}
+_session_lock = Lock()
+
+
+def start_report_session(role, teacher_id=None):
+    token = secrets.token_urlsafe(32)
+    now = time.monotonic()
+    session = {"role": role, "teacher_id": teacher_id}
+    with _session_lock:
+        for key, (_, expiry) in list(_report_sessions.items()):
+            if expiry <= now:
+                del _report_sessions[key]
+        _report_sessions[token] = (session, now + 8 * 60 * 60)
+    return token
+
+
+def report_session(token):
+    with _session_lock:
+        session, expiry = _report_sessions.get(token, (None, 0))
+        if expiry <= time.monotonic():
+            _report_sessions.pop(token, None)
+            return None
+        return session
+
+
+def end_report_session(token):
+    with _session_lock:
+        _report_sessions.pop(token, None)
 
 
 def hash_password(password: str) -> str:

@@ -3,6 +3,7 @@
 from collections import defaultdict
 from datetime import date, timedelta
 import re
+import unicodedata
 
 from FYP2.services.chatbot.intent_service import classify_intent_node
 from FYP2.services.voice.roman_urdu_service import contains_urdu_script, transliterate_urdu_to_roman
@@ -82,7 +83,76 @@ def prepare_topics(db_conn):
     return len(updates)
 
 
-def get_query_trends(teacher_id, days, end_date, db_conn):
+def _student_details(cur):
+    # A question can mention another student as well as its author.
+    cur.execute("SELECT s.sid, u.name FROM Student s LEFT JOIN Users u ON u.user_id = s.user_id")
+    names, student_ids = set(), set()
+    for student in cur.fetchall():
+        student_ids.add(student["sid"].casefold())
+        name = unicodedata.normalize("NFKC", student["name"] or "")
+        names.update(re.findall(r"[^\W\d_]+", name.casefold()))
+    return names, student_ids
+
+
+def _mask_details(text, names, student_ids):
+    """Remove registered names, IDs and common contact details from free text."""
+    text = unicodedata.normalize("NFKC", text)
+    text = re.sub(r"https?://\S+|\S+@\S+|@\w+", "[hidden]", text, flags=re.I)
+    text = re.sub(r"\b(?:\d{2,4}[\s_/-]*)?arid[\s_/-]*\d+\b", "[hidden]", text, flags=re.I)
+    text = re.sub(r"\b(?:student id|roll|registration)\s*(?:number|no\.?)?\s*(?:is|:|#)?\s*\d+\b",
+                  "[hidden]", text, flags=re.I)
+    text = re.sub(r"\+?\d(?:[ ()-]*\d){6,}", "[hidden]", text)
+
+    def hide_id(match):
+        return "[hidden]" if match[0].casefold() in student_ids else match[0]
+
+    def hide_name(match):
+        return "[hidden]" if match[0].casefold() in names else match[0]
+
+    text = re.sub(r"\b[\w/-]+\b", hide_id, text)
+    text = re.sub(r"[^\W\d_]+", hide_name, text)
+    return re.sub(r"\[hidden\](?:\s+\[hidden\])+", "[hidden]", text).strip()
+
+
+def get_suggestive_questions(teacher_id, days, end_date, db_conn, scope="advisees"):
+    end = end_date or date.today()
+    start = end - timedelta(days=days - 1)
+    with db_conn.cursor() as cur:
+        cur.execute("""
+            SELECT cm.message_text, cm.topic, cm.discovered_topic, s.sid AS student_id
+            FROM Chat_Message cm
+            JOIN Chat_Session sess ON sess.session_id = cm.session_id
+            JOIN Student s ON s.sid = sess.student_id
+            LEFT JOIN Class_Section cs ON cs.section_id = s.section_id
+            WHERE (%s = 'overall' OR cs.advisor_id = %s)
+              AND cm.sender = 'User' AND cm.topic <> 'excluded'
+              AND cm.is_suggestive IS TRUE AND cm.timestamp >= %s AND cm.timestamp < %s
+            ORDER BY cm.timestamp DESC, cm.message_id DESC
+        """, (scope, teacher_id, start, end + timedelta(days=1)))
+        questions = cur.fetchall()
+        if not questions:
+            return []
+
+        names, student_ids = _student_details(cur)
+
+    results = []
+    for row in questions:
+        topic = TOPICS.get(row["topic"], "Other")
+        if row["topic"] == "other" and row["discovered_topic"]:
+            topic = _mask_details(row["discovered_topic"], names, student_ids)
+        question = {
+            "topic": topic,
+            "text": _mask_details(row["message_text"] or "", names, student_ids),
+        }
+        if scope == "advisees":
+            question["student_id"] = row["student_id"]
+        results.append(question)
+    return results
+
+
+def get_query_trends(teacher_id, days, end_date, db_conn, scope="advisees"):
+    if scope == "overall":
+        teacher_id = None
     end = end_date or date.today()
     start = end - timedelta(days=days - 1)
     previous_start = start - timedelta(days=days)
@@ -94,11 +164,17 @@ def get_query_trends(teacher_id, days, end_date, db_conn):
             FROM Chat_Message cm
             JOIN Chat_Session sess ON sess.session_id = cm.session_id
             JOIN Student s ON s.sid = sess.student_id
-            JOIN Class_Section cs ON cs.section_id = s.section_id
-            WHERE cs.advisor_id = %s AND cm.sender = 'User' AND cm.topic <> 'excluded'
+            LEFT JOIN Class_Section cs ON cs.section_id = s.section_id
+            WHERE (%s = 'overall' OR cs.advisor_id = %s)
+              AND cm.sender = 'User' AND cm.topic <> 'excluded'
               AND cm.timestamp >= %s AND cm.timestamp < %s
-        """, (teacher_id, previous_start, end + timedelta(days=1)))
+        """, (scope, teacher_id, previous_start, end + timedelta(days=1)))
         rows = cur.fetchall()
+        if any(row["discovered_topic"] for row in rows):
+            names, student_ids = _student_details(cur)
+            for row in rows:
+                if row["discovered_topic"]:
+                    row["discovered_topic"] = _mask_details(row["discovered_topic"], names, student_ids)
 
     groups = defaultdict(list)
     students = set()
@@ -132,6 +208,7 @@ def get_query_trends(teacher_id, days, end_date, db_conn):
 
     topics.sort(key=lambda item: (-item["questions"], item["topic"]))
     return {
+        "scope": scope,
         "teacher_id": teacher_id,
         "start_date": start,
         "end_date": end,

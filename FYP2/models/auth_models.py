@@ -12,3 +12,4 @@ class AuthResponse(BaseModel):
     name: str
     role: str
     message: str
+    advisor_token: Optional[str] = None

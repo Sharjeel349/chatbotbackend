@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel
 
 
@@ -105,8 +105,12 @@ class QueryTopic(QuestionCounts):
     daily_counts: List[int]
 
 
+TrendScope = Literal["advisees", "overall"]
+
+
 class QueryTrends(QuestionCounts):
-    teacher_id: int
+    teacher_id: Optional[int]
+    scope: TrendScope
     start_date: date
     end_date: date
     previous_start_date: date
@@ -115,6 +119,15 @@ class QueryTrends(QuestionCounts):
     unique_students: int
     dates: List[date]
     topics: List[QueryTopic]
+
+
+class SuggestiveQuestion(BaseModel):
+    topic: str
+    text: str
+
+
+class AdviseeQuestion(SuggestiveQuestion):
+    student_id: str
 
 
 class SubjectStressedStudentItem(BaseModel):

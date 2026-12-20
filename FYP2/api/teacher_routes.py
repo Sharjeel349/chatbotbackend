@@ -2,9 +2,11 @@ import logging
 from datetime import date
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import FileResponse
+from fastapi.security import HTTPBearer
 
+from FYP2.api.report_access import require_report_role, require_advisor, require_advisee
 from FYP2.core.config import BASE_DIR
 from FYP2.core.database import get_db
 from FYP2.models import teacher_models
@@ -76,26 +78,65 @@ def get_course_strictness(course_id: str, db=Depends(get_db)):
     return report
 
 
+@router.get("/query-trends", response_model=teacher_models.QueryTrends)
 @router.get("/{teacher_id}/query-trends", response_model=teacher_models.QueryTrends)
 def get_query_trends(
-    teacher_id: int,
+    response: Response,
+    teacher_id: Optional[int] = None,
+    scope: teacher_models.TrendScope = "advisees",
     days: int = Query(30, ge=1, le=365),
     end_date: Optional[date] = None,
+    credentials=Depends(HTTPBearer(auto_error=False)),
     db=Depends(get_db),
 ):
-    """Compare advisees' question topics with the preceding period of equal length.
+    """Compare question topics with the preceding period of equal length.
 
+    Advisees is the default. Overall requires an Admin session and no teacher ID.
     The end date is inclusive. Each topic's daily counts follow the dates array.
     The percentage change is null when there was no previous activity.
     Suggestive questions ask for advice. Pending questions await classification.
     """
-    return trend_service.get_query_trends(teacher_id, days, end_date, db)
+    if scope == "overall":
+        require_report_role(credentials, "admin")
+        response.headers["Cache-Control"] = "private, no-store"
+    elif teacher_id is None:
+        raise HTTPException(status_code=422, detail="A teacher ID is required for advisee trends.")
+    return trend_service.get_query_trends(teacher_id, days, end_date, db, scope=scope)
 
 
 @router.get("/{teacher_id}/query-trends/dashboard", response_class=FileResponse)
 def query_trends_dashboard(teacher_id: int):
     """View the advisor's topic breakdown and daily activity."""
     return FileResponse(BASE_DIR / "static" / "query_trends.html")
+
+
+@router.get("/suggestive-questions", response_model=List[teacher_models.SuggestiveQuestion])
+def get_overall_suggestive_questions(
+    response: Response,
+    days: int = Query(30, ge=1, le=365),
+    end_date: Optional[date] = None,
+    credentials=Depends(HTTPBearer(auto_error=False)),
+    db=Depends(get_db),
+):
+    """Admin-only list of masked question text and topic, without student IDs."""
+    require_report_role(credentials, "admin")
+    response.headers["Cache-Control"] = "private, no-store"
+    return trend_service.get_suggestive_questions(None, days, end_date, db, scope="overall")
+
+
+@router.get("/{teacher_id}/suggestive-questions", response_model=List[teacher_models.AdviseeQuestion])
+def get_suggestive_questions(
+    teacher_id: int,
+    response: Response,
+    days: int = Query(30, ge=1, le=365),
+    end_date: Optional[date] = None,
+    credentials=Depends(HTTPBearer(auto_error=False)),
+    db=Depends(get_db),
+):
+    """Read masked advice requests with IDs for the signed-in advisor's advisees."""
+    require_advisor(credentials, teacher_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    return trend_service.get_suggestive_questions(teacher_id, days, end_date, db)
 
 
 @router.get("/{teacher_id}/subject-stress", response_model=List[teacher_models.SubjectStressItem])
@@ -119,8 +160,13 @@ def get_student_academic_brief(student_id: str, db=Depends(get_db)):
 
 
 @router.post("/advisory-notes", response_model=teacher_models.AdvisoryNoteResponse)
-def create_advisory_note(note: teacher_models.AdvisoryNoteCreate, db=Depends(get_db)):
+def create_advisory_note(
+    note: teacher_models.AdvisoryNoteCreate,
+    credentials=Depends(HTTPBearer(auto_error=False)),
+    db=Depends(get_db),
+):
     """Save an advisor 1-on-1 counseling note and action plan."""
+    require_advisee(credentials, note.teacher_id, note.student_id, db)
     saved = teacher_service.save_advisory_note(
         teacher_id=note.teacher_id,
         student_id=note.student_id,

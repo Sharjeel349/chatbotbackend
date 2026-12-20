@@ -177,6 +177,26 @@ and cannot establish why students received those grades.
 
 ## Advisor question trends
 
+In the iOS app, open **Advisor Portal → Question Trends**. The report covers all
+sections assigned to the signed-in advisor. Choose 7, 30 or 90 days and an end
+date. Expand a topic to see its daily counts and question types. The Suggestive
+tab lists advice requests, newest first, with an optional topic filter.
+
+An **Admin** login opens the same SwiftUI screen with `QuestionTrendsView(scope: .overall)`.
+It covers all students, including those without an assigned advisor. Admins can
+see counts and read masked questions in the Suggestive tab. The teacher
+dashboard uses `QuestionTrendsView()`, which defaults to `.advisees`.
+
+| Scope | Request | Access |
+| --- | --- | --- |
+| `advisees` (default) | `GET /api/teacher/{teacher_id}/query-trends?scope=advisees` | Existing advisor report |
+| `overall` | `GET /api/teacher/query-trends?scope=overall` | Admin bearer token required |
+
+Both scopes accept the same `days` and `end_date`. The response includes
+`scope` and sets `teacher_id` to null for overall reports. An Admin can also
+use `scope=overall` on the existing teacher URL. That scope ignores the URL's
+teacher ID and returns the same university-wide totals.
+
 Open [the dashboard for advisor 167](http://localhost:8000/api/teacher/167/query-trends/dashboard)
 with the backend running. Replace 167 with the advisor's teacher ID. Choose
 7, 30 or 90 days and an end date, then select a topic to see its daily counts.
@@ -192,9 +212,8 @@ The report counts student messages from the advisor's currently assigned
 sections. A student asking five questions counts once in the student total.
 Bot replies, greetings, acknowledgements and recognized off-topic messages
 are excluded. Stress counts use the recorded message emotion. The response
-contains aggregates only. The existing teacher routes take an advisor ID in
-the URL. Enforce the signed-in teacher's identity before exposing them beyond
-a trusted environment.
+contains aggregates only. The existing advisee route takes an advisor ID in the
+URL. Limit the existing advisor reports to a trusted environment.
 
 ### How the topics are assigned
 
@@ -228,6 +247,35 @@ semester freeze policy?” asks for information. Both keep their original topic.
 | `suggestive_questions` | true | Requests advice or help making a decision |
 | `informational_questions` | false | Asks for facts, rules or instructions |
 | `pending_questions` | null | Eligible question awaiting a valid model result |
+
+The iOS app fetches questions when the Suggestive tab opens. Both lists use the
+same `days` and `end_date` filters as the charts. They include only student
+questions already classified as requests for advice.
+
+| Role | Request | Fields returned |
+| --- | --- | --- |
+| Admin | `GET /api/teacher/suggestive-questions` | Topic and masked text for all sections, including unassigned students |
+| Assigned advisor | `GET /api/teacher/{teacher_id}/suggestive-questions` | Topic, masked text and the author's `student_id` from the chat session |
+
+An advisor can tap the student ID to log a note or invite the student to a meeting.
+Opening a form leaves the question out of the draft. Saving an advisory note
+records it in the database and attempts to notify the student with a preview
+and the action plan. Meeting invitations go to the student's in-app inbox
+when the advisor taps Send.
+
+Teacher and Admin logins return an `advisor_token`. Pass it as a Bearer token
+in the Authorization header for question text or overall trends. Teacher notes
+(`POST /api/teacher/advisory-notes`) and targeted teacher notifications
+(`POST /api/notifications`) also require the token. The backend rechecks the
+advisor's assignment before each follow-up. The app keeps the token in memory,
+clears it on logout and calls `POST /api/auth/logout` to revoke it. The local
+server stores sessions in one process for up to eight hours. Log in again
+after a server restart or expiration. Use a trusted
+local connection for testing and HTTPS when deploying.
+
+The server masks registered student names and IDs and common contact details
+inside the text. Treat questions as sensitive. Misspellings, nicknames and
+details about a personal situation can still identify someone.
 
 FastAPI adds the column on startup. A background worker checks for pending
 student questions every 15 seconds when idle. It processes up to 10 distinct

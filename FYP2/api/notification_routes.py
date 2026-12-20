@@ -2,7 +2,9 @@ import logging
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.security import HTTPBearer
 
+from FYP2.api.report_access import require_advisee
 from FYP2.core.database import get_db
 from FYP2.models import notification_models
 from FYP2.services import notification_service
@@ -15,6 +17,7 @@ router = APIRouter(prefix="/api/notifications", tags=["Notifications"])
 @router.post("", response_model=notification_models.NotificationItem)
 def create_notification(
     payload: notification_models.NotificationCreateRequest,
+    credentials=Depends(HTTPBearer(auto_error=False)),
     db=Depends(get_db),
 ):
     """
@@ -22,6 +25,8 @@ def create_notification(
     or broadcast to all students (student_id is null / omitted).
     Notification types: 'meeting', 'note', 'broadcast', 'general'.
     """
+    if payload.student_id is not None and (payload.teacher_id is not None or credentials is not None):
+        require_advisee(credentials, payload.teacher_id, payload.student_id, db)
     try:
         created = notification_service.create_notification(
             student_id=payload.student_id,
