@@ -21,10 +21,7 @@ def stream_llm_reply(prompt: str, model: str) -> Iterator[str]:
             "temperature": 0.25,
             "top_p": 0.9,
             "repeat_penalty": 1.2,
-            "num_predict": 180,
-            "num_ctx": 2048,
             "num_thread": min(4, os.cpu_count() or 2),
-            "stop": ["\n\n\n", "STUDENT_MESSAGE:", "ADVISOR_REPLY", "STUDENT_CONTEXT_JSON:"],
         },
     }
     with ollama.post(

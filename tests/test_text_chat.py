@@ -2,9 +2,22 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from FYP2.services.chatbot.chat_service import process_text_chat
+from FYP2.services.chatbot.llm_service import stream_llm_reply
 
 
 class TextChatTests(unittest.TestCase):
+    @patch("FYP2.services.chatbot.llm_service.ollama.post")
+    def test_chat_uses_ollama_generation_limits(self, post):
+        response = post.return_value.__enter__.return_value
+        response.iter_lines.return_value = [
+            b'{"thinking":"internal"}', b'{"response":"Hello","done":true}'
+        ]
+        self.assertEqual(list(stream_llm_reply("Hi", "qwen3:4b")), ["Hello"])
+        payload = post.call_args.kwargs["json"]
+        self.assertNotIn("num_predict", payload["options"])
+        self.assertNotIn("num_ctx", payload["options"])
+        self.assertNotIn("think", payload)
+
     def test_empty_message_raises_error(self):
         mock_db = MagicMock()
         with self.assertRaises(ValueError):

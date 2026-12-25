@@ -218,6 +218,8 @@ def lexical_search(query: str, sections=None) -> str:
 
 def retrieve_knowledge(query: str) -> str:
     """Retrieve policy knowledge using offline Hybrid Search (ChromaDB + Lexical fallback)."""
+    # Correct this speech recognition error before embedding the policy query.
+    query = re.sub(r"\bsemester\s+for\s*ease\b", "semester freeze", query, flags=re.I)
     sections, col = refresh_policy_index(wait=False)
     # 1. Try dense vector search using local ChromaDB
     try:
