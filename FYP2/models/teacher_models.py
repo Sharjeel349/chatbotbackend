@@ -193,3 +193,11 @@ class AdvisoryNoteResponse(BaseModel):
 
 class VoicePreferenceUpdateRequest(BaseModel):
     preferred_voice: str
+
+
+class ChatUsageSummary(BaseModel):
+    discipline: str
+    semester: str
+    active_students: int
+    flagged_students: int
+    flagged_percentage: float

@@ -413,3 +413,30 @@ def get_subject_wise_stress(
         return []
     finally:
         cur.close()
+
+
+def get_chat_usage(start_date: date, end_date: date, db_conn):
+    with db_conn.cursor() as cur:
+        cur.execute("""
+            WITH student_usage AS (
+                SELECT sess.student_id,
+                       COALESCE(NULLIF(TRIM(cs.discipline), ''), 'Unknown') AS discipline,
+                       COALESCE(NULLIF(TRIM(cs.semester), ''), 'Unknown') AS semester,
+                       BOOL_OR(UPPER(cm.emotion) LIKE '%%STRESS%%') AS flagged
+                FROM chat_message cm
+                JOIN chat_session sess ON sess.session_id = cm.session_id
+                JOIN student s ON s.sid = sess.student_id
+                LEFT JOIN class_section cs ON cs.section_id = s.section_id
+                WHERE cm.sender = 'User' AND cm.timestamp >= %s
+                  AND cm.timestamp < (%s::date + 1)
+                GROUP BY sess.student_id, cs.discipline, cs.semester
+            )
+            SELECT discipline, semester, COUNT(*) AS active_students,
+                   COUNT(*) FILTER (WHERE flagged) AS flagged_students,
+                   ROUND(100.0 * COUNT(*) FILTER (WHERE flagged) / COUNT(*), 2)
+                       AS flagged_percentage
+            FROM student_usage
+            GROUP BY discipline, semester
+            ORDER BY discipline, semester
+        """, (start_date, end_date))
+        return cur.fetchall()

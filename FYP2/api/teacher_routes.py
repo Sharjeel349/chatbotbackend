@@ -206,3 +206,15 @@ def create_advisory_note(
 def get_student_advisory_notes(student_id: str, db=Depends(get_db)):
     """Fetch history of counseling notes recorded for this student."""
     return teacher_service.get_advisory_notes(student_id, db)
+
+
+@router.get("/chat-usage", response_model=List[teacher_models.ChatUsageSummary])
+def get_chat_usage(
+    start_date: date, end_date: date, response: Response,
+    credentials=Depends(HTTPBearer(auto_error=False)), db=Depends(get_db),
+):
+    require_report_role(credentials, "admin")
+    if end_date < start_date:
+        raise HTTPException(status_code=422, detail="End date must be on or after start date")
+    response.headers["Cache-Control"] = "private, no-store"
+    return stress_service.get_chat_usage(start_date, end_date, db)
