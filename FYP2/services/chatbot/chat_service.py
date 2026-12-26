@@ -35,7 +35,7 @@ def prepare_reply(state: AdvisorState, timings: dict, started: float):
     return None, None, None
 
 
-def finalize_reply(reply: str | None, language: str) -> str:
+#def finalize_reply(reply: str | None, language: str) -> str:
     if not reply:
         reply = (
             "Main is sawal ka jawab abhi tayar nahi kar saka."
@@ -50,6 +50,27 @@ def finalize_reply(reply: str | None, language: str) -> str:
             "Meherbani karke dobara koshish karein."
         )
     return reply
+
+def finalize_reply(reply: str | None, language: str) -> str:
+   logger.info("FINALIZE INPUT: %r", reply)
+   logger.info("REPLY TYPE: %s", type(reply).__name__)
+
+   if not reply or not reply.strip():
+       logger.error("EMPTY MODEL RESPONSE")
+       reply = (
+           "Main is sawal ka jawab abhi tayar nahi kar saka."
+           if language == "roman_urdu"
+           else "I could not prepare an answer to that question."
+       )
+
+   if language == "roman_urdu" and contains_urdu_script(reply):
+       logger.warning("MODEL RETURNED URDU SCRIPT: %r", reply)
+       reply = (
+           "Maazrat, main jawab Roman Urdu mein tayar nahi kar saka. "
+           "Meherbani karke dobara koshish karein."
+       )
+
+   return reply
 
 
 def process_text_chat(
