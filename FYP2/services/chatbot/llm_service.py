@@ -16,6 +16,7 @@ def stream_llm_reply(prompt: str, model: str) -> Iterator[str]:
         "model": model,
         "prompt": prompt,
         "stream": True,
+        **({"think" : False} if model.lower().startswith(("qwen3:","qwen3.5:")) else {}),
         "keep_alive": "30m",
         "options": {
             "temperature": 0.25,

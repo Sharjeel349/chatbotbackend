@@ -25,7 +25,7 @@ def classify_advice(message):
         "generate",
         json={
             "model": ADVICE_MODEL,
-            **({"think": False} if ADVICE_MODEL.startswith("qwen3:") else {}),
+            **({"think": False} if ADVICE_MODEL.startswith(("qwen3:","qwen3.5:")) else {}),
             "system": PROMPT,
             "prompt": message,
             "format": {"type": "boolean"},
